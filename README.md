@@ -18,12 +18,15 @@ The project now has a first physics and deformation proof of concept. The
 Windows test bed currently:
 
 - Opens an SDL window and renders through a Direct3D 12 adapter.
-- Loads the torso GLB from `assets/meshes/Torso_Test_Verticies.glb`.
+- Loads the `Surface` mesh and discovers `Region_*` volume meshes from
+  `assets/meshes/RegionalTorsoTest.glb`. Region volumes are imported as metadata
+  and are not rendered or used by the physics solver yet.
 - Creates a simple red sphere in code to stand in for a glove.
 - Animates a fixed straight punch by default; press **R** to toggle a seeded
   sequence of straight punches, left/right hooks, uppercuts, and overhands.
-- Varies hit locations and approach vectors in randomized mode. The same seed
-  makes each run repeatable for debugging.
+- Varies impact locations, approach vectors, attack styles, and force in
+  randomized mode. Each run receives a fresh random seed, and **T** resets the
+  torso without restarting the random sequence.
 - Randomizes each randomized punch's impact force from 0 to 1 N; that setting
   also scales its impact impulse, while the fixed straight punch keeps its
   baseline strength.
@@ -61,9 +64,12 @@ articulated balance controller, or rigid-body character simulation. The
 generated tetrahedra use one interior center point; this is a prototype for a
 star-shaped, closed mesh, not a general tetrahedral mesher. There is no
 self-collision, glove reaction, skeletal attachment, or grappling simulation
-yet. The current importer supports a single root-level GLB mesh with triangle
-primitives and position/normal data; it is intentionally a small first step
-rather than a general-purpose asset pipeline.
+yet. The GLB importer supports a named surface plus region-volume meshes,
+triangle primitives, and position/normal data. It reads `physics_role`,
+`region_id`, and `material_id` from glTF node extras, with `Surface` and
+`Region_*` node names as a fallback. This exported copy has no custom-property
+extras, so its `material_id` values are currently missing; the importer reports
+that in the console. Region data is not yet connected to per-region physics.
 
 ## Architecture direction
 
@@ -97,14 +103,19 @@ implementation is the only renderer adapter configured in this prototype.
 
 ## Next engineering steps
 
-1. Replace the torso AABB with a collider that better follows the body shape and
-   can update as the body deforms.
-2. Inspect and tune contact, stiffness, damping, and mass parameters against
-   repeatable punch cases.
-3. Replace center-fan tetrahedra with a proper interior tetrahedral mesh and
-   validate that the solver handles the torso without inverted elements.
-4. Add self-collision and connect the body to a simple skeletal/rigid support.
+1. Replace center-fan tetrahedra with a proper interior tetrahedral mesh and
+   build a small test asset with explicit soft-body regions.
+2. Add per-region material properties and load region assignments with the
+   physics asset.
+3. Tune contact, impact, stiffness, damping, and mass parameters against
+   repeatable impact cases.
+4. Add self-collision and improve skeletal/rigid support and balance behavior.
 5. Profile the fixed-step solver, then expand toward a full fighter and arena.
+6. As a late rendering optimization, measure and add reusable asset/resource
+   caching, batching or GPU instancing where geometry is shared, and runtime
+   texture/material atlas baking for character variants (UMA-style). Keep
+   per-instance deformation data separate; this work may live in a dedicated
+   character-assembly or rendering subsystem.
 
 Prototype geometry is treated as meter-scale, with +Y up and +Z forward. The GLB
 loader converts glTF's right-handed coordinates into that engine convention.

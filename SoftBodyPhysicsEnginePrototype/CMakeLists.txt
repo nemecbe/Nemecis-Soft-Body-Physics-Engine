@@ -78,15 +78,15 @@ add_executable (SoftPhysicsTestBed "SoftBodyPhysicsEnginePrototype.cpp")
 target_compile_features (SoftPhysicsTestBed PRIVATE cxx_std_20)
 target_link_libraries (SoftPhysicsTestBed PRIVATE SoftPhysicsEngine)
 
-set (SOFTPHYSICS_TEST_TORSO_ASSET
-  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/meshes/Torso_Test_Verticies.glb")
+set (SOFTPHYSICS_REGIONAL_TORSO_ASSET
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/meshes/RegionalTorsoTest.glb")
 add_custom_command (
   TARGET SoftPhysicsTestBed POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory
     "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${SOFTPHYSICS_TEST_TORSO_ASSET}"
-    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes/Torso_Test_Verticies.glb"
+    "${SOFTPHYSICS_REGIONAL_TORSO_ASSET}"
+    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes/RegionalTorsoTest.glb"
   VERBATIM
 )
 
