@@ -93,6 +93,8 @@ Windows implementations:
 - `Assets/Gltf` contains the first GLB mesh loader.
 - `Assets/Physics` loads reusable soft-body material definitions from the
   staged CSV material library.
+- [`docs/BlenderPhysicsProperties.md`](docs/BlenderPhysicsProperties.md)
+  documents the Blender custom-property schema for physics assets.
 - `Engine/EngineApplication` owns the current application loop and demo setup.
 - The top-level executable in `SoftBodyPhysicsEnginePrototype.cpp` is only a
   test host that calls the public DLL API.
@@ -106,8 +108,9 @@ change as real use cases emerge.
 
 Open the repository with Visual Studio 2022 as a CMake project, select the
 `x64-debug` configure preset, then build and run `SoftPhysicsTestBed`. CMake
-fetches SDL3 and cgltf during configuration. The build stages the torso GLB next
-to the executable under `assets/meshes`.
+fetches SDL3 and cgltf during configuration. The build stages the regional torso
+GLB under `assets/meshes` and the material library under `assets/physics` beside
+the executable.
 
 The Windows renderer uses Direct3D 12 from the Windows SDK. The current Windows
 implementation is the only renderer adapter configured in this prototype.
@@ -115,14 +118,16 @@ implementation is the only renderer adapter configured in this prototype.
 ## Next engineering steps
 
 1. Replace center-fan tetrahedra with a proper interior tetrahedral mesh and
-   build a small test asset with explicit soft-body regions.
-2. Add per-region material properties and load region assignments with the
-   physics asset.
-3. Tune contact, impact, stiffness, damping, and mass parameters against
+   preserve the imported region/material assignments.
+2. Validate Blender physics properties and report invalid IDs or unmapped
+   regions during asset import.
+3. Add skeletal attachment constraints so gravity can act on body, hair, and
+   clothing components with appropriate support.
+4. Tune contact, impact, stiffness, damping, and mass parameters against
    repeatable impact cases.
-4. Add self-collision and improve skeletal/rigid support and balance behavior.
-5. Profile the fixed-step solver, then expand toward a full fighter and arena.
-6. As a late rendering optimization, measure and add reusable asset/resource
+5. Add self-collision and improve rigid support and balance behavior.
+6. Profile the fixed-step solver, then expand toward a full fighter and arena.
+7. As a late rendering optimization, measure and add reusable asset/resource
    caching, batching or GPU instancing where geometry is shared, and runtime
    texture/material atlas baking for character variants (UMA-style). Keep
    per-instance deformation data separate; this work may live in a dedicated
