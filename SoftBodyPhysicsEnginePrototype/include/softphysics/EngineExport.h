@@ -1,5 +1,6 @@
 #pragma once
 
+/// Controls import/export visibility for the engine's public shared-library API.
 #if defined(_WIN32)
 #    if defined(SOFTPHYSICS_ENGINE_EXPORTS)
 #        define SOFTPHYSICS_ENGINE_API __declspec(dllexport)

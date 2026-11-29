@@ -7,17 +7,29 @@
 
 namespace softphysics::engine::testbed
 {
-    // Owns the testbed's scripted glove motion and impact-force calculation.
+    /// Owns scripted punch profiles, glove motion, and impact-force calculation.
     class PunchController final
     {
     public:
+        /// Seeds the profile sequence and creates the initial active and queued punches.
+        /// @param torsoBounds Current body bounds used to aim punch profiles.
+        /// @param randomized Whether to start with randomized punch profiles.
         void initialize(const physics::Aabb& torsoBounds, bool randomized);
+        /// Resets the torso and restarts the punch cycle using the current mode.
+        /// @param torso Soft-body simulation to reset.
         void reset(physics::XpbdSoftBody& torso);
+        /// Toggles random profile generation for future queued punches.
         void toggle_randomized();
+        /// Advances fixed-step contact simulation for the elapsed render-frame time.
+        /// @param frameDeltaSeconds Elapsed render-frame duration in seconds.
+        /// @param torso Soft-body simulation receiving collision and impact response.
+        /// @param gravityAcceleration World gravity applied during each fixed step.
         void advance(
             float frameDeltaSeconds,
             physics::XpbdSoftBody& torso,
             physics::Vector3 gravityAcceleration);
+        /// Returns the interpolated glove position for rendering between physics steps.
+        /// @return World-space glove position interpolated to the current render time.
         [[nodiscard]] physics::Vector3 glove_position_for_render() const;
 
     private:

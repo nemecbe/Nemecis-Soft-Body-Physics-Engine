@@ -8,13 +8,23 @@
 
 namespace softphysics::engine::testbed
 {
-    // Testbed-only camera controls; game camera input will be supplied by a game layer.
+    /// Testbed-only keyboard controller for orbit-style camera movement.
     class CameraController final
     {
     public:
+        /// Initializes the controller's angles and focus distance from a camera.
+        /// @param camera Initial view position and target.
         void initialize(const renderengine::Camera3D& camera);
+        /// Updates the held state of a normalized window-system key.
+        /// @param key Normalized key identifier.
+        /// @param isDown True while the key is held, false after release.
         void set_key(window::KeyCode key, bool isDown) noexcept;
+        /// Clears held keys, for example after the window loses focus.
         void clear_keys() noexcept;
+        /// Applies held movement/rotation keys and returns whether the camera changed.
+        /// @param camera Camera state to update.
+        /// @param deltaSeconds Time elapsed since the previous camera update.
+        /// @return True if movement or rotation changed the camera.
         [[nodiscard]] bool update(renderengine::Camera3D& camera, float deltaSeconds);
 
     private:
