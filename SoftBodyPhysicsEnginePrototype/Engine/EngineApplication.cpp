@@ -663,6 +663,10 @@ namespace softphysics::engine
             shutdown();
             return false;
         }
+        for (const auto& warning : torsoData->validationWarnings)
+        {
+            std::cerr << "Asset validation warning: " << warning << "\n";
+        }
         std::cout << "Tetrahedralization method: "
                   << torsoData->tetrahedralizationMethod << "\n";
         impl_->torsoBaseMesh = std::move(torsoData->surfaceMesh);
@@ -745,27 +749,19 @@ namespace softphysics::engine
             shutdown();
             return false;
         }
-        std::size_t softDebugVertices = 0;
-        std::size_t firmDebugVertices = 0;
-        std::size_t unassignedDebugVertices = 0;
-        for (const auto& color : impl_->torsoSimulation.surface_debug_colors())
+        std::cout << "Initial region coverage (generated tetrahedra):\n";
+        for (const auto& coverage : impl_->torsoSimulation.region_coverage())
         {
-            if (color.z > color.x + 0.15f)
+            std::cout << "  " << coverage.regionId << " (material_id: "
+                      << (coverage.materialId.empty() ? "missing" : coverage.materialId)
+                      << "): " << coverage.tetrahedraAssigned << " tetrahedra assigned\n";
+            if (coverage.tetrahedraAssigned == 0)
             {
-                ++softDebugVertices;
-            }
-            else if (color.x > color.z + 0.15f)
-            {
-                ++firmDebugVertices;
-            }
-            else
-            {
-                ++unassignedDebugVertices;
+                std::cerr << "Asset validation warning: region '" << coverage.regionId
+                          << "' did not match any generated tetrahedra; check its placement and scale.\n";
             }
         }
-        std::cout << "Initial region coverage (approximate surface vertices): "
-                  << softDebugVertices << " soft, " << firmDebugVertices << " firm, "
-                  << unassignedDebugVertices << " unassigned. Press M for material colors.\n";
+        std::cout << "Press M for material colors.\n";
         impl_->torsoMesh = impl_->renderer->create_mesh(impl_->torsoBaseMesh);
         if (!impl_->torsoMesh)
         {

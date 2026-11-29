@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -42,6 +43,14 @@ namespace softphysics::physics
         float stretchCompliance = 0.0001f;
         float volumeCompliance = 1.0e-11f;
         Vector3 debugColor{0.55f, 0.55f, 0.55f};
+    };
+
+    // Reports how many generated tetrahedra were assigned to each authored region.
+    struct RegionCoverage
+    {
+        std::string regionId;
+        std::string materialId;
+        std::size_t tetrahedraAssigned = 0;
     };
 
     struct Contact

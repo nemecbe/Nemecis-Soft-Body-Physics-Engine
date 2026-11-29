@@ -63,6 +63,7 @@ namespace softphysics::physics
 
         [[nodiscard]] std::span<const Vector3> surface_positions() const noexcept;
         [[nodiscard]] std::span<const Vector3> surface_debug_colors() const noexcept;
+        [[nodiscard]] std::span<const RegionCoverage> region_coverage() const noexcept;
         [[nodiscard]] Aabb surface_bounds() const noexcept;
 
     private:
@@ -104,6 +105,7 @@ namespace softphysics::physics
         std::vector<Contact> pendingContacts_;
         std::vector<DistanceConstraint> distanceConstraints_;
         std::vector<Tetrahedron> tetrahedra_;
+        std::vector<RegionCoverage> regionCoverage_;
         std::size_t surfaceVertexCount_ = 0;
         float groundY_ = 0.0f;
         bool supportReleased_ = false;
