@@ -7,6 +7,13 @@
 
 namespace softphysics::engine
 {
+    struct GravityAcceleration
+    {
+        float x = 0.0f;
+        float y = -9.81f;
+        float z = 0.0f;
+    };
+
     struct EngineConfig
     {
         // Asset paths are resolved from the executable directory by the current test bed.
@@ -18,6 +25,9 @@ namespace softphysics::engine
         bool highDpi = true;
         // Enables seeded punch-profile variation at startup; R toggles it at runtime.
         bool randomizePunches = false;
+        // World gravity acceleration in meters per second squared. The current
+        // testbed applies it to simulated soft bodies; its scripted glove ignores it.
+        GravityAcceleration gravity{};
     };
 
     // Public runtime entry point. Platform systems and renderer implementations

@@ -19,9 +19,11 @@ Windows test bed currently:
 
 - Opens an SDL window and renders through a Direct3D 12 adapter.
 - Loads the `Surface` mesh and discovers `Region_*` volume meshes from
-  `assets/meshes/RegionalTorsoTest.glb`. Region volumes are imported as metadata
-  and are not rendered or used by the physics solver yet.
+  `assets/meshes/RegionalTorsoTest.glb`. Region volumes provide material data to
+  the soft-body solver; only the surface mesh is rendered.
 - Creates a simple red sphere in code to stand in for a glove.
+- Applies world gravity to the deformable torso; the scripted glove is kinematic
+  and ignores gravity.
 - Animates a fixed straight punch by default; press **R** to toggle a seeded
   sequence of straight punches, left/right hooks, uppercuts, and overhands.
 - Varies impact locations, approach vectors, attack styles, and force in
@@ -36,11 +38,16 @@ Windows test bed currently:
   applies a non-penetration constraint during the XPBD solve.
 - Keeps normal and tangential impact impulses, so punch speed and direction
   affect both the local deformation and the torso's motion.
-- Releases the torso's temporary lower-body support above a configurable impact
-  impulse; gravity and a simple floor constraint then allow it to move and tip.
+- Applies configurable world gravity to movable soft-body vertices. The torso
+  starts with temporary lower-body support, releases it above a configurable
+  impact impulse, and remains constrained by a simple floor plane.
 - Welds coincident render vertices into a simulation surface, creates a simple
   center-fan tetrahedral volume, and solves edge-length and volume constraints
   with XPBD.
+- Samples the imported abdomen and chest region volumes to assign generated
+  tetrahedra to `soft_tissue` or `firm_tissue` compliance presets. Press **M**
+  to color approximate surface coverage for inspection; these are initial
+  relative values for tuning, not measured biological properties.
 - Applies a localized contact force to nearby body vertices and updates the
   rendered mesh positions and normals.
 - Exposes the engine through a DLL entry point, separate from the test-bed
@@ -53,6 +60,8 @@ Windows test bed currently:
 - **R** — toggle randomized punch profiles. The selected mode is used when
   the next punch profile is queued; the test bed reports the new mode in the
   console.
+- **M** — toggle material debug colors (blue for soft tissue, orange/red for
+  firm tissue, gray for unassigned surface areas).
 - **T** — reset the torso, restore its support and physics state, and restart
   the punch cycle.
 - **Close the window** — exit the test bed.
@@ -67,9 +76,9 @@ self-collision, glove reaction, skeletal attachment, or grappling simulation
 yet. The GLB importer supports a named surface plus region-volume meshes,
 triangle primitives, and position/normal data. It reads `physics_role`,
 `region_id`, and `material_id` from glTF node extras, with `Surface` and
-`Region_*` node names as a fallback. This exported copy has no custom-property
-extras, so its `material_id` values are currently missing; the importer reports
-that in the console. Region data is not yet connected to per-region physics.
+`Region_*` node names as a fallback. The current abdomen and chest volumes are
+sampled during initialization; the solver uses the material IDs to select
+per-region compliance, while **M** displays the approximate surface coverage.
 
 ## Architecture direction
 

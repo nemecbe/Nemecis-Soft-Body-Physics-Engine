@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <unordered_set>
+#include <string_view>
+#include <unordered_map>
 
 namespace softphysics::physics
 {
@@ -90,12 +91,129 @@ namespace softphysics::physics
             }
             return (static_cast<std::uint64_t>(a) << 32) | b;
         }
+
+        bool point_inside_region(Vector3 point, const RegionVolume& region)
+        {
+            if (region.triangleIndices.size() < 3 || region.triangleIndices.size() % 3 != 0)
+            {
+                return false;
+            }
+
+            // A non-axis-aligned ray avoids most shared-edge ambiguities for the
+            // simple closed region meshes currently exported from Blender.
+            const Vector3 rayDirection{1.0f, 0.37139067f, 0.5291732f};
+            std::size_t intersections = 0;
+            constexpr float epsilon = 1.0e-7f;
+            for (std::size_t index = 0; index + 2 < region.triangleIndices.size(); index += 3)
+            {
+                const auto ia = region.triangleIndices[index];
+                const auto ib = region.triangleIndices[index + 1];
+                const auto ic = region.triangleIndices[index + 2];
+                if (ia >= region.vertices.size() || ib >= region.vertices.size() ||
+                    ic >= region.vertices.size())
+                {
+                    continue;
+                }
+
+                const Vector3 edge1 = subtract(region.vertices[ib], region.vertices[ia]);
+                const Vector3 edge2 = subtract(region.vertices[ic], region.vertices[ia]);
+                const Vector3 p = cross(rayDirection, edge2);
+                const float determinant = dot(edge1, p);
+                if (std::abs(determinant) < epsilon)
+                {
+                    continue;
+                }
+                const float inverseDeterminant = 1.0f / determinant;
+                const Vector3 fromA = subtract(point, region.vertices[ia]);
+                const float u = dot(fromA, p) * inverseDeterminant;
+                if (u < -epsilon || u > 1.0f + epsilon)
+                {
+                    continue;
+                }
+                const Vector3 q = cross(fromA, edge1);
+                const float v = dot(rayDirection, q) * inverseDeterminant;
+                if (v < -epsilon || u + v > 1.0f + epsilon)
+                {
+                    continue;
+                }
+                const float distance = dot(edge2, q) * inverseDeterminant;
+                if (distance > epsilon)
+                {
+                    ++intersections;
+                }
+            }
+            return (intersections % 2) == 1;
+        }
+
+        bool tetrahedron_samples_region(
+            Vector3 center,
+            Vector3 faceCentroid,
+            const std::array<Vector3, 3>& faceVertices,
+            const RegionVolume& region)
+        {
+            // The fan tetrahedra are long and thin. Sampling several interior
+            // points gives small region volumes a better chance of being assigned
+            // than relying on the tetrahedron centroid alone.
+            constexpr float axialSamples[] = {0.25f, 0.45f, 0.65f, 0.85f};
+            for (const float fraction : axialSamples)
+            {
+                const Vector3 sample = add(
+                    multiply(center, 1.0f - fraction),
+                    multiply(faceCentroid, fraction));
+                if (point_inside_region(sample, region))
+                {
+                    return true;
+                }
+            }
+            constexpr float spokeSamples[] = {0.35f, 0.65f};
+            for (const auto faceVertex : faceVertices)
+            {
+                for (const float fraction : spokeSamples)
+                {
+                    const Vector3 sample = add(
+                        multiply(center, 1.0f - fraction),
+                        multiply(faceVertex, fraction));
+                    if (point_inside_region(sample, region))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        struct MaterialSettings
+        {
+            float stretchCompliance;
+            float volumeCompliance;
+            Vector3 debugColor;
+        };
+
+        MaterialSettings material_settings(
+            std::string_view materialId, const SoftBodyConfig& config)
+        {
+            if (materialId == "soft_tissue")
+            {
+                return {config.softTissueStretchCompliance,
+                        config.softTissueVolumeCompliance,
+                        {0.12f, 0.48f, 1.0f}};
+            }
+            if (materialId == "firm_tissue")
+            {
+                return {config.firmTissueStretchCompliance,
+                        config.firmTissueVolumeCompliance,
+                        {1.0f, 0.24f, 0.08f}};
+            }
+            return {config.stretchCompliance, config.volumeCompliance,
+                    {0.55f, 0.55f, 0.55f}};
+        }
     }
 
     bool XpbdSoftBody::initialize(
         std::span<const Vector3> surfaceVertices,
         std::span<const std::uint32_t> triangleIndices,
         const SoftBodyConfig& config,
+        std::span<const RegionVolume> regions,
         std::string& errorMessage)
     {
         initialized_ = false;
@@ -104,6 +222,11 @@ namespace softphysics::physics
             config.totalMassKg <= 0.0f || config.contactRadius <= 0.0f)
         {
             errorMessage = "A soft body needs a closed triangle surface and positive mass/radius.";
+            return false;
+        }
+        if (!std::isfinite(config.gravityScale) || config.gravityScale < 0.0f)
+        {
+            errorMessage = "A soft body's gravity scale must be finite and nonnegative.";
             return false;
         }
 
@@ -152,7 +275,26 @@ namespace softphysics::physics
                 errorMessage = "The torso surface cannot form a stable center-fan tetrahedral mesh.";
                 return false;
             }
-            tetrahedra_.push_back({centerIndex, a, b, c, volume, 0.0f});
+            const Vector3 surfaceCentroid = multiply(
+                add(add(positions_[a], positions_[b]), positions_[c]), 1.0f / 3.0f);
+            const std::array<Vector3, 3> faceVertices{
+                positions_[a], positions_[b], positions_[c]};
+            const RegionVolume* matchingRegion = nullptr;
+            for (const auto& region : regions)
+            {
+                if (tetrahedron_samples_region(
+                        center, surfaceCentroid, faceVertices, region))
+                {
+                    matchingRegion = &region;
+                    break;
+                }
+            }
+            const auto settings = material_settings(
+                matchingRegion != nullptr ? matchingRegion->materialId : std::string_view{},
+                config_);
+            tetrahedra_.push_back({
+                centerIndex, a, b, c, volume, 0.0f,
+                settings.volumeCompliance, settings.stretchCompliance, settings.debugColor});
             totalVolume += volume;
         }
 
@@ -193,12 +335,29 @@ namespace softphysics::physics
         }
 
         distanceConstraints_.clear();
-        std::unordered_set<std::uint64_t> knownEdges;
-        const auto add_edge = [&](std::uint32_t a, std::uint32_t b)
+        std::unordered_map<std::uint64_t, std::size_t> edgeIndices;
+        std::vector<std::uint32_t> edgeMaterialCounts;
+        const auto add_edge = [&](std::uint32_t a, std::uint32_t b, float compliance)
         {
-            if (knownEdges.insert(edge_key(a, b)).second)
+            const auto key = edge_key(a, b);
+            const auto found = edgeIndices.find(key);
+            if (found == edgeIndices.end())
             {
-                distanceConstraints_.push_back({a, b, length(subtract(positions_[b], positions_[a])), 0.0f});
+                const auto constraintIndex = distanceConstraints_.size();
+                edgeIndices.emplace(key, constraintIndex);
+                distanceConstraints_.push_back({
+                    a, b, length(subtract(positions_[b], positions_[a])), 0.0f,
+                    compliance});
+                edgeMaterialCounts.push_back(1);
+            }
+            else
+            {
+                auto& constraint = distanceConstraints_[found->second];
+                const auto count = edgeMaterialCounts[found->second];
+                constraint.stretchCompliance =
+                    (constraint.stretchCompliance * static_cast<float>(count) + compliance) /
+                    static_cast<float>(count + 1);
+                edgeMaterialCounts[found->second] = count + 1;
             }
         };
         for (const auto& tetrahedron : tetrahedra_)
@@ -209,8 +368,29 @@ namespace softphysics::physics
             {
                 for (std::size_t second = first + 1; second < 4; ++second)
                 {
-                    add_edge(points[first], points[second]);
+                    add_edge(points[first], points[second], tetrahedron.stretchCompliance);
                 }
+            }
+        }
+
+        surfaceDebugColors_.assign(surfaceVertexCount_, {});
+        std::vector<std::uint32_t> debugColorCounts(surfaceVertexCount_, 0);
+        for (const auto& tetrahedron : tetrahedra_)
+        {
+            const std::uint32_t surfaceTriangle[] = {
+                tetrahedron.b, tetrahedron.c, tetrahedron.d};
+            for (const auto vertex : surfaceTriangle)
+            {
+                surfaceDebugColors_[vertex] = add(surfaceDebugColors_[vertex], tetrahedron.debugColor);
+                ++debugColorCounts[vertex];
+            }
+        }
+        for (std::size_t index = 0; index < surfaceDebugColors_.size(); ++index)
+        {
+            if (debugColorCounts[index] != 0)
+            {
+                surfaceDebugColors_[index] = multiply(
+                    surfaceDebugColors_[index], 1.0f / static_cast<float>(debugColorCounts[index]));
             }
         }
 
@@ -390,9 +570,11 @@ namespace softphysics::physics
         }
     }
 
-    void XpbdSoftBody::step(float fixedDeltaSeconds)
+    void XpbdSoftBody::step(float fixedDeltaSeconds, Vector3 gravityAcceleration)
     {
-        if (!initialized_ || !std::isfinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0.0f)
+        if (!initialized_ || !std::isfinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0.0f ||
+            !std::isfinite(gravityAcceleration.x) || !std::isfinite(gravityAcceleration.y) ||
+            !std::isfinite(gravityAcceleration.z))
         {
             return;
         }
@@ -412,19 +594,15 @@ namespace softphysics::physics
             velocities_[index] = add(
                 velocities_[index],
                 multiply(externalForces_[index], inverseMasses_[index] * fixedDeltaSeconds));
-            if (supportReleased_)
-            {
-                velocities_[index].y -=
-                    config_.gravityMetersPerSecondSquared * fixedDeltaSeconds;
-            }
+            velocities_[index] = add(
+                velocities_[index],
+                multiply(gravityAcceleration, config_.gravityScale * fixedDeltaSeconds));
             velocities_[index] = multiply(velocities_[index], dampingFactor);
             positions_[index] = add(positions_[index], multiply(velocities_[index], fixedDeltaSeconds));
             externalForces_[index] = {};
         }
 
         const float inverseDtSquared = 1.0f / (fixedDeltaSeconds * fixedDeltaSeconds);
-        const float stretchAlpha = config_.stretchCompliance * inverseDtSquared;
-        const float volumeAlpha = config_.volumeCompliance * inverseDtSquared;
         for (auto& constraint : distanceConstraints_)
         {
             constraint.lambda = 0.0f;
@@ -438,22 +616,21 @@ namespace softphysics::physics
         {
             for (auto& constraint : distanceConstraints_)
             {
-                solve_distance(constraint, stretchAlpha);
+                solve_distance(constraint, constraint.stretchCompliance * inverseDtSquared);
             }
             for (auto& tetrahedron : tetrahedra_)
             {
-                solve_volume(tetrahedron, volumeAlpha);
+                solve_volume(tetrahedron, tetrahedron.volumeCompliance * inverseDtSquared);
             }
             for (auto& contact : pendingContacts_)
             {
                 solve_contact(contact);
             }
-            if (supportReleased_)
+            // The current torso uses this plane as the floor both before and
+            // after its temporary lower-body anchors are released.
+            for (std::size_t index = 0; index < surfaceVertexCount_; ++index)
             {
-                for (std::size_t index = 0; index < surfaceVertexCount_; ++index)
-                {
-                    positions_[index].y = std::max(positions_[index].y, groundY_);
-                }
+                positions_[index].y = std::max(positions_[index].y, groundY_);
             }
         }
 
@@ -609,6 +786,11 @@ namespace softphysics::physics
     std::span<const Vector3> XpbdSoftBody::surface_positions() const noexcept
     {
         return {positions_.data(), surfaceVertexCount_};
+    }
+
+    std::span<const Vector3> XpbdSoftBody::surface_debug_colors() const noexcept
+    {
+        return surfaceDebugColors_;
     }
 
     Aabb XpbdSoftBody::surface_bounds() const noexcept

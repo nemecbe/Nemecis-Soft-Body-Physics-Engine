@@ -52,6 +52,7 @@ namespace softphysics::window
         ArrowRight,
         R,
         T,
+        M,
         Count
     };
 
