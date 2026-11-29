@@ -20,6 +20,7 @@ namespace softphysics::assets
     {
         softphysics::renderengine::MeshData surfaceMesh;
         std::vector<SoftBodyRegionVolume> regions;
+        std::vector<std::string> validationWarnings;
         // Optional surface custom property; the current and legacy default is center_fan.
         std::string tetrahedralizationMethod = "center_fan";
     };

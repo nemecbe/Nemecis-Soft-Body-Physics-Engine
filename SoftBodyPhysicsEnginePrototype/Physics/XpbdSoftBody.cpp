@@ -231,6 +231,14 @@ namespace softphysics::physics
         }
 
         config_ = config;
+        // Keep a zeroed entry for every authored region so initialization can report
+        // region volumes that never overlap any generated tetrahedron.
+        regionCoverage_.clear();
+        regionCoverage_.reserve(regions.size());
+        for (const auto& region : regions)
+        {
+            regionCoverage_.push_back({region.regionId, region.materialId, 0});
+        }
         surfaceVertexCount_ = surfaceVertices.size();
         surfaceIndices_.assign(triangleIndices.begin(), triangleIndices.end());
         pendingContacts_.clear();
@@ -280,14 +288,21 @@ namespace softphysics::physics
             const std::array<Vector3, 3> faceVertices{
                 positions_[a], positions_[b], positions_[c]};
             const RegionVolume* matchingRegion = nullptr;
-            for (const auto& region : regions)
+            std::size_t matchingRegionIndex = regions.size();
+            for (std::size_t regionIndex = 0; regionIndex < regions.size(); ++regionIndex)
             {
+                const auto& region = regions[regionIndex];
                 if (tetrahedron_samples_region(
                         center, surfaceCentroid, faceVertices, region))
                 {
                     matchingRegion = &region;
+                    matchingRegionIndex = regionIndex;
                     break;
                 }
+            }
+            if (matchingRegionIndex < regionCoverage_.size())
+            {
+                ++regionCoverage_[matchingRegionIndex].tetrahedraAssigned;
             }
             const auto settings = material_settings(
                 matchingRegion != nullptr ? matchingRegion->materialId : std::string_view{},
@@ -791,6 +806,11 @@ namespace softphysics::physics
     std::span<const Vector3> XpbdSoftBody::surface_debug_colors() const noexcept
     {
         return surfaceDebugColors_;
+    }
+
+    std::span<const RegionCoverage> XpbdSoftBody::region_coverage() const noexcept
+    {
+        return regionCoverage_;
     }
 
     Aabb XpbdSoftBody::surface_bounds() const noexcept

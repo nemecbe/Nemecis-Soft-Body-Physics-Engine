@@ -7,14 +7,28 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace
 {
     using softphysics::renderengine::Vector3;
+
+    float dot(Vector3 a, Vector3 b)
+    {
+        return a.x * b.x + a.y * b.y + a.z * b.z;
+    }
+
+    std::uint64_t edge_key(std::uint32_t a, std::uint32_t b)
+    {
+        if (a > b) std::swap(a, b);
+        return (static_cast<std::uint64_t>(a) << 32) | b;
+    }
 
     bool normalize(Vector3& value)
     {
@@ -135,6 +149,13 @@ namespace
                     a * position.x + b * position.y + c * position.z + world[12],
                     d * position.x + e * position.y + f * position.z + world[13],
                     g * position.x + h * position.y + i * position.z + world[14]};
+                if (!std::isfinite(transformedPosition.x) ||
+                    !std::isfinite(transformedPosition.y) ||
+                    !std::isfinite(transformedPosition.z))
+                {
+                    errorMessage = "The mesh contains a non-finite transformed vertex position.";
+                    return {};
+                }
                 // Normals use inverse-transpose so non-uniform and mirrored scales remain correct.
                 normal = {
                     ((e * i - f * h) * normal.x + (f * g - d * i) * normal.y + (d * h - e * g) * normal.z) / determinant,
@@ -200,6 +221,203 @@ namespace
         });
         return value;
     }
+
+    Vector3 mesh_position(const softphysics::renderengine::MeshData& mesh, std::uint32_t index)
+    {
+        const auto& position = mesh.vertices[index].position;
+        return {position[0], position[1], position[2]};
+    }
+
+    bool validate_closed_triangle_mesh(
+        const softphysics::renderengine::MeshData& mesh,
+        std::string& problem)
+    {
+        if (mesh.indices.size() < 12 || mesh.indices.size() % 3 != 0)
+        {
+            problem = "the mesh has too few indices or incomplete triangles";
+            return false;
+        }
+
+        // Weld position duplicates before counting edges. GLB exporters split
+        // vertices at normal or UV seams even when the physical surface is closed.
+        constexpr float weldDistance = 1.0e-5f;
+        constexpr float weldDistanceSquared = weldDistance * weldDistance;
+        struct Cell
+        {
+            std::int64_t x, y, z;
+            bool operator==(const Cell&) const = default;
+        };
+        struct CellHash
+        {
+            std::size_t operator()(const Cell& cell) const noexcept
+            {
+                auto hash = std::hash<std::int64_t>{}(cell.x);
+                hash ^= std::hash<std::int64_t>{}(cell.y) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
+                hash ^= std::hash<std::int64_t>{}(cell.z) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
+                return hash;
+            }
+        };
+        const auto cell_for = [=](Vector3 point)
+        {
+            return Cell{
+                static_cast<std::int64_t>(std::floor(point.x / weldDistance)),
+                static_cast<std::int64_t>(std::floor(point.y / weldDistance)),
+                static_cast<std::int64_t>(std::floor(point.z / weldDistance))};
+        };
+        std::vector<Vector3> weldedPositions;
+        std::vector<std::uint32_t> weldedIndices(mesh.vertices.size());
+        std::unordered_map<Cell, std::vector<std::uint32_t>, CellHash> cells;
+        weldedPositions.reserve(mesh.vertices.size());
+        cells.reserve(mesh.vertices.size());
+        for (std::size_t index = 0; index < mesh.vertices.size(); ++index)
+        {
+            const Vector3 position = mesh_position(mesh, static_cast<std::uint32_t>(index));
+            const Cell cell = cell_for(position);
+            std::uint32_t weldedIndex = std::numeric_limits<std::uint32_t>::max();
+            for (std::int64_t x = -1; x <= 1 && weldedIndex == std::numeric_limits<std::uint32_t>::max(); ++x)
+            {
+                for (std::int64_t y = -1; y <= 1 && weldedIndex == std::numeric_limits<std::uint32_t>::max(); ++y)
+                {
+                    for (std::int64_t z = -1; z <= 1 && weldedIndex == std::numeric_limits<std::uint32_t>::max(); ++z)
+                    {
+                        const auto found = cells.find({cell.x + x, cell.y + y, cell.z + z});
+                        if (found == cells.end()) continue;
+                        for (const auto candidate : found->second)
+                        {
+                            const Vector3 delta{
+                                position.x - weldedPositions[candidate].x,
+                                position.y - weldedPositions[candidate].y,
+                                position.z - weldedPositions[candidate].z};
+                            if (dot(delta, delta) <= weldDistanceSquared)
+                            {
+                                weldedIndex = candidate;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (weldedIndex == std::numeric_limits<std::uint32_t>::max())
+            {
+                weldedIndex = static_cast<std::uint32_t>(weldedPositions.size());
+                weldedPositions.push_back(position);
+                cells[cell].push_back(weldedIndex);
+            }
+            weldedIndices[index] = weldedIndex;
+        }
+
+        // A closed two-manifold triangle mesh uses each undirected edge twice.
+        std::unordered_map<std::uint64_t, std::uint32_t> edgeUseCounts;
+        edgeUseCounts.reserve(mesh.indices.size());
+        for (std::size_t index = 0; index < mesh.indices.size(); index += 3)
+        {
+            const auto a = mesh.indices[index];
+            const auto b = mesh.indices[index + 1];
+            const auto c = mesh.indices[index + 2];
+            if (a >= weldedIndices.size() || b >= weldedIndices.size() ||
+                c >= weldedIndices.size())
+            {
+                problem = "the mesh has an index outside its vertex range";
+                return false;
+            }
+            const auto wa = weldedIndices[a];
+            const auto wb = weldedIndices[b];
+            const auto wc = weldedIndices[c];
+            if (wa == wb || wb == wc || wc == wa)
+            {
+                problem = "the mesh has a degenerate triangle after welding";
+                return false;
+            }
+            ++edgeUseCounts[edge_key(wa, wb)];
+            ++edgeUseCounts[edge_key(wb, wc)];
+            ++edgeUseCounts[edge_key(wc, wa)];
+        }
+        for (const auto& [edge, count] : edgeUseCounts)
+        {
+            static_cast<void>(edge);
+            if (count != 2)
+            {
+                problem = "the mesh is open or non-manifold (an edge is not used exactly twice)";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool point_inside_mesh(Vector3 point, const softphysics::renderengine::MeshData& mesh)
+    {
+        // Odd/even ray crossings give a lightweight containment check for closed meshes.
+        const Vector3 rayDirection{1.0f, 0.37139067f, 0.5291732f};
+        std::size_t intersections = 0;
+        constexpr float epsilon = 1.0e-7f;
+        for (std::size_t index = 0; index + 2 < mesh.indices.size(); index += 3)
+        {
+            const Vector3 a = mesh_position(mesh, mesh.indices[index]);
+            const Vector3 b = mesh_position(mesh, mesh.indices[index + 1]);
+            const Vector3 c = mesh_position(mesh, mesh.indices[index + 2]);
+            const Vector3 edge1{b.x - a.x, b.y - a.y, b.z - a.z};
+            const Vector3 edge2{c.x - a.x, c.y - a.y, c.z - a.z};
+            const Vector3 p{
+                rayDirection.y * edge2.z - rayDirection.z * edge2.y,
+                rayDirection.z * edge2.x - rayDirection.x * edge2.z,
+                rayDirection.x * edge2.y - rayDirection.y * edge2.x};
+            const float determinant = dot(edge1, p);
+            if (std::abs(determinant) < epsilon)
+            {
+                continue;
+            }
+            const float inverseDeterminant = 1.0f / determinant;
+            const Vector3 fromA{point.x - a.x, point.y - a.y, point.z - a.z};
+            const float u = dot(fromA, p) * inverseDeterminant;
+            if (u < -epsilon || u > 1.0f + epsilon)
+            {
+                continue;
+            }
+            const Vector3 q{
+                fromA.y * edge1.z - fromA.z * edge1.y,
+                fromA.z * edge1.x - fromA.x * edge1.z,
+                fromA.x * edge1.y - fromA.y * edge1.x};
+            const float v = dot(rayDirection, q) * inverseDeterminant;
+            if (v < -epsilon || u + v > 1.0f + epsilon)
+            {
+                continue;
+            }
+            if (dot(edge2, q) * inverseDeterminant > epsilon)
+            {
+                ++intersections;
+            }
+        }
+        return (intersections % 2) == 1;
+    }
+
+    bool region_is_inside_surface(
+        const softphysics::renderengine::MeshData& region,
+        const softphysics::renderengine::MeshData& surface)
+    {
+        // Check each region vertex and face center to catch misplaced helper volumes.
+        for (std::size_t index = 0; index < region.vertices.size(); ++index)
+        {
+            if (!point_inside_mesh(mesh_position(region, static_cast<std::uint32_t>(index)), surface))
+            {
+                return false;
+            }
+        }
+        for (std::size_t index = 0; index + 2 < region.indices.size(); index += 3)
+        {
+            const Vector3 a = mesh_position(region, region.indices[index]);
+            const Vector3 b = mesh_position(region, region.indices[index + 1]);
+            const Vector3 c = mesh_position(region, region.indices[index + 2]);
+            const Vector3 center{
+                (a.x + b.x + c.x) / 3.0f,
+                (a.y + b.y + c.y) / 3.0f,
+                (a.z + b.z + c.z) / 3.0f};
+            if (!point_inside_mesh(center, surface))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 namespace softphysics::assets
@@ -233,6 +451,7 @@ namespace softphysics::assets
 
         SoftBodyGlbAsset asset;
         bool hasSurface = false;
+        std::unordered_set<std::string> regionIds;
         for (cgltf_size nodeIndex = 0; nodeIndex < parsed->nodes_count; ++nodeIndex)
         {
             const auto& node = parsed->nodes[nodeIndex];
@@ -246,13 +465,39 @@ namespace softphysics::assets
             {
                 // Name-based fallback supports the first Blender export, which omitted extras.
                 const std::string name = node.name ? node.name : "";
-                if (name == "Surface") role = "surface";
+                if (name == "Surface")
+                {
+                    role = "surface";
+                    asset.validationWarnings.push_back(
+                        "Node 'Surface' has no physics_role; its role was inferred from its name.");
+                }
                 else if (name.rfind("Region_", 0) == 0)
                 {
                     role = "region_volume";
                     if (regionId.empty()) regionId = lowercase(name.substr(7));
+                    asset.validationWarnings.push_back(
+                        "Node '" + name + "' has no physics_role; its region role was inferred from its name.");
                 }
-                else if (parsed->nodes_count == 1) role = "surface"; // legacy one-node assets
+                else if (parsed->nodes_count == 1)
+                {
+                    role = "surface"; // legacy one-node assets
+                    asset.validationWarnings.push_back(
+                        "The single untagged mesh node was treated as the surface for legacy compatibility.");
+                }
+                else
+                {
+                    asset.validationWarnings.push_back(
+                        "Mesh node '" + std::string(node.name ? node.name : "(unnamed)") +
+                        "' has no recognized physics_role and was ignored.");
+                    continue;
+                }
+            }
+            else if (role != "surface" && role != "region_volume")
+            {
+                errorMessage = "Mesh node '" + std::string(node.name ? node.name : "(unnamed)") +
+                    "' has unsupported physics_role '" + role +
+                    "'. Expected 'surface' or 'region_volume'.";
+                return std::nullopt;
             }
 
             std::string meshError;
@@ -266,6 +511,13 @@ namespace softphysics::assets
             {
                 errorMessage = "Mesh node '" + std::string(node.name ? node.name : "(unnamed)") + "' has no triangle geometry.";
                 return std::nullopt;
+            }
+            std::string topologyProblem;
+            if (!validate_closed_triangle_mesh(mesh, topologyProblem))
+            {
+                asset.validationWarnings.push_back(
+                    "Mesh node '" + std::string(node.name ? node.name : "(unnamed)") +
+                    "' is not a closed manifold triangle mesh: " + topologyProblem + ".");
             }
             if (role == "surface")
             {
@@ -283,7 +535,22 @@ namespace softphysics::assets
             }
             else if (role == "region_volume")
             {
-                if (regionId.empty()) regionId = node.name ? node.name : "unnamed_region";
+                if (regionId.empty())
+                {
+                    regionId = node.name ? node.name : "unnamed_region";
+                    asset.validationWarnings.push_back(
+                        "Region node '" + regionId + "' has no region_id; its node name was used.");
+                }
+                if (!regionIds.insert(regionId).second)
+                {
+                    errorMessage = "The GLB contains duplicate region_id '" + regionId + "'.";
+                    return std::nullopt;
+                }
+                if (materialId.empty())
+                {
+                    asset.validationWarnings.push_back(
+                        "Region '" + regionId + "' has no material_id; fallback material settings will be used.");
+                }
                 asset.regions.push_back({std::move(regionId), std::move(materialId), std::move(mesh)});
             }
         }
@@ -291,6 +558,17 @@ namespace softphysics::assets
         {
             errorMessage = "The GLB has no surface mesh. Tag one node physics_role='surface' or name it Surface.";
             return std::nullopt;
+        }
+        // Region volumes guide per-material tetrahedra; a misplaced volume can otherwise
+        // silently leave most of the body using fallback settings.
+        for (const auto& region : asset.regions)
+        {
+            if (!region_is_inside_surface(region.mesh, asset.surfaceMesh))
+            {
+                asset.validationWarnings.push_back(
+                    "Region '" + region.regionId +
+                    "' has vertices or face centers outside the surface mesh; verify its placement and scale.");
+            }
         }
         return asset;
     }

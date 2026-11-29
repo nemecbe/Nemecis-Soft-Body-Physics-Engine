@@ -7,8 +7,9 @@ sensitive. Export custom properties as glTF extras so the engine can read them.
 ## Current GLB object schema
 
 The current importer expects one visible surface mesh and zero or more interior
-region-volume meshes in the same GLB. Each mesh object must have a string
-`physics_role` property.
+region-volume meshes in the same GLB. Each physics mesh object should have a
+string `physics_role` property. A few legacy name-based fallbacks remain for
+older exports; the testbed reports when it uses one of them.
 
 | Blender object kind | Property | Type | Required value or rule |
 | --- | --- | --- | --- |
@@ -40,6 +41,13 @@ unsupported value currently stops initialization with a clear error.
 - Give objects readable names such as `Surface` and `Region_Abdomen`. The
   importer can use these names as a fallback, but custom property values are
   authoritative.
+
+At load time, the importer checks that there is exactly one surface, rejects
+unsupported explicit physics roles and duplicate region IDs, and warns about
+missing IDs or material IDs. It also checks whether mesh edges form a closed
+two-manifold after welding duplicate positions (common at normal/UV seams).
+Region containment is sampled using region vertices and triangle face centers;
+this is a practical placement check, not a proof that every point lies inside.
 
 ## Material definitions
 
@@ -84,7 +92,12 @@ Before using an exported asset, confirm:
 2. Every region mesh has `physics_role = region_volume`, a unique `region_id`,
    and a `material_id` present in the material library.
 3. The GLB contains the custom properties as node extras.
-4. The testbed console reports the expected region/material pairs and no
-   unknown-material warnings.
-5. Press **M** in the testbed and confirm the displayed region colors match the
+4. The testbed console reports the expected region/material pairs and nonzero
+   tetrahedron coverage for each region. Zero coverage means the region did not
+   match any generated simulation tetrahedra.
+5. Resolve any topology, containment, missing-property, or unknown-material
+   warnings before relying on the asset. Unknown material IDs currently use
+   fallback physics settings, so the body still starts but does not use the
+   intended material values.
+6. Press **M** in the testbed and confirm the displayed region colors match the
    Blender layout.
