@@ -655,6 +655,16 @@ namespace softphysics::engine
             shutdown();
             return false;
         }
+        if (torsoData->tetrahedralizationMethod != "center_fan")
+        {
+            std::cerr << "The torso requests tetrahedralization method '"
+                      << torsoData->tetrahedralizationMethod
+                      << "', but only 'center_fan' is currently implemented.\n";
+            shutdown();
+            return false;
+        }
+        std::cout << "Tetrahedralization method: "
+                  << torsoData->tetrahedralizationMethod << "\n";
         impl_->torsoBaseMesh = std::move(torsoData->surfaceMesh);
         impl_->torsoRegions = std::move(torsoData->regions);
         std::cout << "Imported " << impl_->torsoRegions.size()
