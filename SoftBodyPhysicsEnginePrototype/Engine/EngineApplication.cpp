@@ -542,6 +542,7 @@ namespace softphysics::engine
         softphysics::renderengine::MeshHandle torsoMesh;
         softphysics::renderengine::MeshHandle gloveMesh;
         softphysics::renderengine::MeshData torsoBaseMesh;
+        std::vector<softphysics::assets::SoftBodyRegionVolume> torsoRegions;
         std::vector<softphysics::renderengine::MeshVertex> torsoDeformedVertices;
         softphysics::physics::XpbdSoftBody torsoSimulation;
         std::vector<std::uint32_t> torsoRenderToPhysics;
@@ -626,9 +627,9 @@ namespace softphysics::engine
         const std::filesystem::path assetDirectory =
             std::filesystem::u8path(executableDirectory) /
             std::filesystem::u8path(config.assetDirectory != nullptr ? config.assetDirectory : "assets");
-        const auto torsoPath = assetDirectory / "meshes" / "Torso_Test_Verticies.glb";
+        const auto torsoPath = assetDirectory / "meshes" / "RegionalTorsoTest.glb";
         std::string assetError;
-        auto torsoData = softphysics::assets::load_glb_mesh(torsoPath, assetError);
+        auto torsoData = softphysics::assets::load_glb_soft_body_asset(torsoPath, assetError);
         if (!torsoData)
         {
             std::cerr << "Could not load torso mesh at " << torsoPath.string()
@@ -636,7 +637,16 @@ namespace softphysics::engine
             shutdown();
             return false;
         }
-        impl_->torsoBaseMesh = std::move(*torsoData);
+        impl_->torsoBaseMesh = std::move(torsoData->surfaceMesh);
+        impl_->torsoRegions = std::move(torsoData->regions);
+        std::cout << "Imported " << impl_->torsoRegions.size()
+                  << " material region volume(s):\n";
+        for (const auto& region : impl_->torsoRegions)
+        {
+            std::cout << "  " << region.regionId << " (material_id: "
+                      << (region.materialId.empty() ? "missing" : region.materialId)
+                      << ", " << region.mesh.vertices.size() << " vertices)\n";
+        }
         impl_->torsoDeformedVertices = impl_->torsoBaseMesh.vertices;
         std::vector<PhysicsVector3> physicsVertices;
         std::vector<std::uint32_t> physicsIndices;
@@ -694,7 +704,13 @@ namespace softphysics::engine
         float simulationAccumulator = 0.0f;
         float simulationTime = 0.0f;
         bool gloveWasInContact = false;
-        std::mt19937 punchRandom(0x534F4654u);
+        // Seed each run from fresh system entropy so randomized punch profiles
+        // do not replay the same sequence on every launch or torso reset.
+        std::random_device entropySource;
+        std::seed_seq punchSeed{
+            entropySource(), entropySource(), entropySource(), entropySource(),
+            entropySource(), entropySource(), entropySource(), entropySource()};
+        std::mt19937 punchRandom(punchSeed);
         PunchProfile activePunch = impl_->randomizePunches
             ? random_punch_profile(impl_->torsoSimulation.surface_bounds(), punchRandom)
             : fixed_punch_profile(impl_->torsoSimulation.surface_bounds());
@@ -752,7 +768,6 @@ namespace softphysics::engine
                         simulationTime = 0.0f;
                         simulationAccumulator = 0.0f;
                         gloveWasInContact = false;
-                        punchRandom.seed(0x534F4654u);
                         const auto torsoBounds = impl_->torsoSimulation.surface_bounds();
                         activePunch = impl_->randomizePunches
                             ? random_punch_profile(torsoBounds, punchRandom)
@@ -1002,6 +1017,7 @@ namespace softphysics::engine
         impl_->window.reset();
         impl_->windowSystem.reset();
         impl_->torsoBaseMesh = {};
+        impl_->torsoRegions.clear();
         impl_->torsoDeformedVertices.clear();
         impl_->initialized = false;
     }
