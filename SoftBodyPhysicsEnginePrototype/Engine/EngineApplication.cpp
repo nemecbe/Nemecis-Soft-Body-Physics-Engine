@@ -1,6 +1,7 @@
 #include <softphysics/EngineApplication.h>
 
 #include "../Assets/Gltf/GlbMeshLoader.h"
+#include "../Assets/Physics/MaterialLibraryLoader.h"
 #include "../Physics/XpbdSoftBody.h"
 #include "../RenderEngine/IRenderEngine.h"
 #include "../Window/SdlWindowSystem/SdlWindowSystem.h"
@@ -664,6 +665,23 @@ namespace softphysics::engine
                       << (region.materialId.empty() ? "missing" : region.materialId)
                       << ", " << region.mesh.vertices.size() << " vertices)\n";
         }
+        const auto materialLibraryPath = assetDirectory / "physics" / "materials.csv";
+        std::string materialError;
+        auto materialLibrary = softphysics::assets::load_soft_body_materials(
+            materialLibraryPath, materialError);
+        if (!materialLibrary)
+        {
+            std::cerr << "Could not load soft-body materials at "
+                      << materialLibraryPath.string() << ": " << materialError << "\n";
+            shutdown();
+            return false;
+        }
+        for (const auto& material : *materialLibrary)
+        {
+            std::cout << "  material " << material.materialId
+                      << " (stretch compliance " << material.stretchCompliance
+                      << ", volume compliance " << material.volumeCompliance << ")\n";
+        }
         impl_->torsoDeformedVertices = impl_->torsoBaseMesh.vertices;
         std::vector<PhysicsVector3> physicsVertices;
         std::vector<std::uint32_t> physicsIndices;
@@ -688,6 +706,20 @@ namespace softphysics::engine
             }
             physicsRegions.push_back(std::move(region));
         }
+        for (const auto& region : physicsRegions)
+        {
+            const bool hasMaterial = std::any_of(
+                materialLibrary->begin(), materialLibrary->end(),
+                [&region](const auto& material)
+                {
+                    return material.materialId == region.materialId;
+                });
+            if (!hasMaterial)
+            {
+                std::cerr << "Region '" << region.regionId << "' references unknown material_id '"
+                          << region.materialId << "'; the default material settings will be used.\n";
+            }
+        }
         std::string physicsError;
         softphysics::physics::SoftBodyConfig torsoPhysicsConfig;
         torsoPhysicsConfig.gravityScale = 1.0f;
@@ -696,6 +728,7 @@ namespace softphysics::engine
                 physicsIndices,
                 torsoPhysicsConfig,
                 physicsRegions,
+                *materialLibrary,
                 physicsError))
         {
             std::cerr << "Could not initialize the torso soft body: " << physicsError << "\n";

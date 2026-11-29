@@ -35,6 +35,15 @@ namespace softphysics::physics
         std::vector<std::uint32_t> triangleIndices;
     };
 
+    // Reusable data-driven material referenced by a region's material_id.
+    struct SoftBodyMaterial
+    {
+        std::string materialId;
+        float stretchCompliance = 0.0001f;
+        float volumeCompliance = 1.0e-11f;
+        Vector3 debugColor{0.55f, 0.55f, 0.55f};
+    };
+
     struct Contact
     {
         Vector3 point{};

@@ -24,15 +24,6 @@ namespace softphysics::physics
         // Fallback volume compliance for untagged tetrahedra; higher values allow
         // more compression or expansion instead of preserving the tetrahedron volume.
         float volumeCompliance = 1.0e-11f;
-        // Region material presets. Higher XPBD compliance means a softer response.
-        // Used by edges and tetrahedra assigned the soft_tissue material ID.
-        float softTissueStretchCompliance = 0.0004f;
-        // Volume preservation compliance for soft_tissue tetrahedra.
-        float softTissueVolumeCompliance = 4.0e-11f;
-        // Used by edges and tetrahedra assigned the firm_tissue material ID.
-        float firmTissueStretchCompliance = 0.00005f;
-        // Volume preservation compliance for firm_tissue tetrahedra.
-        float firmTissueVolumeCompliance = 5.0e-12f;
         // Normal force per meter of penetration used by the local contact response.
         float contactStiffness = 300.0f;
         // Upper bound for local contact forces, in newtons.
@@ -60,6 +51,7 @@ namespace softphysics::physics
             std::span<const std::uint32_t> triangleIndices,
             const SoftBodyConfig& config,
             std::span<const RegionVolume> regions,
+            std::span<const SoftBodyMaterial> materials,
             std::string& errorMessage);
 
         [[nodiscard]] std::optional<Contact> collide_sphere(

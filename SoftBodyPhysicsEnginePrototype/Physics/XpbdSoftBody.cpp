@@ -190,19 +190,18 @@ namespace softphysics::physics
         };
 
         MaterialSettings material_settings(
-            std::string_view materialId, const SoftBodyConfig& config)
+            std::string_view materialId,
+            const SoftBodyConfig& config,
+            std::span<const SoftBodyMaterial> materials)
         {
-            if (materialId == "soft_tissue")
+            for (const auto& material : materials)
             {
-                return {config.softTissueStretchCompliance,
-                        config.softTissueVolumeCompliance,
-                        {0.12f, 0.48f, 1.0f}};
-            }
-            if (materialId == "firm_tissue")
-            {
-                return {config.firmTissueStretchCompliance,
-                        config.firmTissueVolumeCompliance,
-                        {1.0f, 0.24f, 0.08f}};
+                if (material.materialId == materialId)
+                {
+                    return {material.stretchCompliance,
+                            material.volumeCompliance,
+                            material.debugColor};
+                }
             }
             return {config.stretchCompliance, config.volumeCompliance,
                     {0.55f, 0.55f, 0.55f}};
@@ -214,6 +213,7 @@ namespace softphysics::physics
         std::span<const std::uint32_t> triangleIndices,
         const SoftBodyConfig& config,
         std::span<const RegionVolume> regions,
+        std::span<const SoftBodyMaterial> materials,
         std::string& errorMessage)
     {
         initialized_ = false;
@@ -291,7 +291,7 @@ namespace softphysics::physics
             }
             const auto settings = material_settings(
                 matchingRegion != nullptr ? matchingRegion->materialId : std::string_view{},
-                config_);
+                config_, materials);
             tetrahedra_.push_back({
                 centerIndex, a, b, c, volume, 0.0f,
                 settings.volumeCompliance, settings.stretchCompliance, settings.debugColor});

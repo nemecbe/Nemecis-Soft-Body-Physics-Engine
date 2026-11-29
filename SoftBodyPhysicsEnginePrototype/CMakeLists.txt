@@ -5,6 +5,8 @@ add_library (
     "Engine/EngineApplication.cpp"
     "Assets/Gltf/GlbMeshLoader.h"
     "Assets/Gltf/GlbMeshLoader.cpp"
+    "Assets/Physics/MaterialLibraryLoader.h"
+    "Assets/Physics/MaterialLibraryLoader.cpp"
     "Physics/PhysicsTypes.h"
     "Physics/Collision.h"
     "Physics/Collision.cpp"
@@ -80,15 +82,22 @@ target_link_libraries (SoftPhysicsTestBed PRIVATE SoftPhysicsEngine)
 
 set (SOFTPHYSICS_REGIONAL_TORSO_ASSET
   "${CMAKE_CURRENT_SOURCE_DIR}/../assets/meshes/RegionalTorsoTest.glb")
-add_custom_command (
-  TARGET SoftPhysicsTestBed POST_BUILD
+set (SOFTPHYSICS_MATERIAL_LIBRARY
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/physics/materials.csv")
+add_custom_target (SoftPhysicsTestBedAssets ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory
     "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${SOFTPHYSICS_REGIONAL_TORSO_ASSET}"
     "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes/RegionalTorsoTest.glb"
+  COMMAND ${CMAKE_COMMAND} -E make_directory
+    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/physics"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${SOFTPHYSICS_MATERIAL_LIBRARY}"
+    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/physics/materials.csv"
   VERBATIM
 )
+add_dependencies (SoftPhysicsTestBed SoftPhysicsTestBedAssets)
 
 if (WIN32)
   add_custom_command (

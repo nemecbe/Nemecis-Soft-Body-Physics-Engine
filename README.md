@@ -44,10 +44,10 @@ Windows test bed currently:
 - Welds coincident render vertices into a simulation surface, creates a simple
   center-fan tetrahedral volume, and solves edge-length and volume constraints
   with XPBD.
-- Samples the imported abdomen and chest region volumes to assign generated
-  tetrahedra to `soft_tissue` or `firm_tissue` compliance presets. Press **M**
-  to color approximate surface coverage for inspection; these are initial
-  relative values for tuning, not measured biological properties.
+- Samples the imported abdomen and chest region volumes and resolves their
+  `material_id` values through `assets/physics/materials.csv`. Press **M** to
+  color approximate surface coverage for inspection. The sample material values
+  are starting points for tuning, not measured biological properties.
 - Applies a localized contact force to nearby body vertices and updates the
   rendered mesh positions and normals.
 - Exposes the engine through a DLL entry point, separate from the test-bed
@@ -91,6 +91,8 @@ Windows implementations:
 - `RenderEngine` defines CPU-side mesh, camera, transform, and renderer
   interfaces. `Adapters/Windows/D3D12` is the current graphics backend.
 - `Assets/Gltf` contains the first GLB mesh loader.
+- `Assets/Physics` loads reusable soft-body material definitions from the
+  staged CSV material library.
 - `Engine/EngineApplication` owns the current application loop and demo setup.
 - The top-level executable in `SoftBodyPhysicsEnginePrototype.cpp` is only a
   test host that calls the public DLL API.
