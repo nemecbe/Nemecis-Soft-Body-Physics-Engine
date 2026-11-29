@@ -3,6 +3,12 @@
 add_library (
   SoftPhysicsEngine SHARED
     "Engine/EngineApplication.cpp"
+    "Engine/TestBedCameraController.h"
+    "Engine/TestBedCameraController.cpp"
+    "Engine/TestBedPunchController.h"
+    "Engine/TestBedPunchController.cpp"
+    "Engine/SoftBodyImpactScene.h"
+    "Engine/SoftBodyImpactScene.cpp"
     "Assets/Gltf/GlbMeshLoader.h"
     "Assets/Gltf/GlbMeshLoader.cpp"
     "Assets/Physics/MaterialLibraryLoader.h"

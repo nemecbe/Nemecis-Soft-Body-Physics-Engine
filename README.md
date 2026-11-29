@@ -80,6 +80,10 @@ triangle primitives, and position/normal data. It reads `physics_role`,
 sampled during initialization; the solver uses the material IDs to select
 per-region compliance, while **M** displays the approximate surface coverage.
 
+At startup the importer and testbed scene also report invalid role tags,
+duplicate region IDs, open mesh topology, regions extending outside the surface,
+unknown or missing material links, and regions receiving no tetrahedra.
+
 ## Architecture direction
 
 The code separates portable engine-facing types and interfaces from the current
@@ -95,9 +99,20 @@ Windows implementations:
   staged CSV material library.
 - [`docs/BlenderPhysicsProperties.md`](docs/BlenderPhysicsProperties.md)
   documents the Blender custom-property schema for physics assets.
-- `Engine/EngineApplication` owns the current application loop and demo setup.
+- `Engine/EngineApplication` owns window and renderer startup, event dispatch,
+  and the frame loop.
+- `Engine/SoftBodyImpactScene` owns the testbed torso and glove meshes, imported
+  material regions, soft-body instance, and deformation rendering.
+- `Engine/TestBedCameraController` and `Engine/TestBedPunchController` contain
+  testbed-only camera input and scripted impact behavior. They are private
+  implementation components, not game-facing engine APIs.
 - The top-level executable in `SoftBodyPhysicsEnginePrototype.cpp` is only a
   test host that calls the public DLL API.
+
+`EngineApplication` still composes the testbed scene by default; the DLL does
+not yet provide a general game scene or scene-registration API. This split
+separates application-loop code from demo behavior without claiming the
+game-facing API is finished.
 
 These interfaces are an initial seam for future adapters, not a claim of
 cross-platform support yet. Windows is the only implemented platform. Linux and
@@ -120,8 +135,8 @@ implementation is the only renderer adapter configured in this prototype.
 1. Add an alternative interior tetrahedralizer for high-poly or non-star-shaped
    surfaces while retaining `center_fan` as an explicit option for suitable
    low-poly assets.
-2. Validate Blender physics properties and report invalid IDs or unmapped
-   regions during asset import.
+2. Add a game-provided scene/application integration point so the DLL can host
+   game content instead of always creating the testbed scene.
 3. Add skeletal attachment constraints so gravity can act on body, hair, and
    clothing components with appropriate support.
 4. Tune contact, impact, stiffness, damping, and mass parameters against
