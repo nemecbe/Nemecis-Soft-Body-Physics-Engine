@@ -240,6 +240,8 @@ namespace softphysics::assets
             std::string role = read_extra_string(*parsed, node.extras, "physics_role");
             std::string regionId = read_extra_string(*parsed, node.extras, "region_id");
             std::string materialId = read_extra_string(*parsed, node.extras, "material_id");
+            std::string tetrahedralizationMethod = read_extra_string(
+                *parsed, node.extras, "tetrahedralization_method");
             if (role.empty())
             {
                 // Name-based fallback supports the first Blender export, which omitted extras.
@@ -273,6 +275,10 @@ namespace softphysics::assets
                     return std::nullopt;
                 }
                 asset.surfaceMesh = std::move(mesh);
+                if (!tetrahedralizationMethod.empty())
+                {
+                    asset.tetrahedralizationMethod = std::move(tetrahedralizationMethod);
+                }
                 hasSurface = true;
             }
             else if (role == "region_volume")

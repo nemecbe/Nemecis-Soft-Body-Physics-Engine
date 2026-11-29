@@ -13,12 +13,19 @@ region-volume meshes in the same GLB. Each mesh object must have a string
 | Blender object kind | Property | Type | Required value or rule |
 | --- | --- | --- | --- |
 | Surface mesh | `physics_role` | String | `surface`; exactly one surface per soft-body GLB |
+| Surface mesh | `tetrahedralization_method` | String | Optional algorithm override; `center_fan` is the only supported value currently |
 | Region volume mesh | `physics_role` | String | `region_volume` |
 | Region volume mesh | `region_id` | String | Unique ID within the soft-body asset, such as `abdomen` or `chest` |
 | Region volume mesh | `material_id` | String | ID present in `assets/physics/materials.csv`, such as `soft_tissue` or `firm_tissue` |
 
 The surface mesh does not need `region_id` or `material_id`. Camera and light
 nodes are ignored by the importer.
+
+If `tetrahedralization_method` is omitted, the current engine defaults to
+`center_fan` to preserve existing assets. Keep this explicit override for
+low-poly, approximately star-shaped surfaces where center-fan generation works
+well. Other methods can be selected after they are implemented; requesting an
+unsupported value currently stops initialization with a clear error.
 
 ## Geometry and export requirements
 
@@ -47,6 +54,7 @@ The current starter asset uses:
 
 - `Region_Abdomen`: `region_id = abdomen`, `material_id = soft_tissue`
 - `Region_Chest`: `region_id = chest`, `material_id = firm_tissue`
+- `Surface`: optional `tetrahedralization_method = center_fan`
 
 ## Body-level settings not imported from Blender yet
 

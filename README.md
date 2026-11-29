@@ -117,8 +117,9 @@ implementation is the only renderer adapter configured in this prototype.
 
 ## Next engineering steps
 
-1. Replace center-fan tetrahedra with a proper interior tetrahedral mesh and
-   preserve the imported region/material assignments.
+1. Add an alternative interior tetrahedralizer for high-poly or non-star-shaped
+   surfaces while retaining `center_fan` as an explicit option for suitable
+   low-poly assets.
 2. Validate Blender physics properties and report invalid IDs or unmapped
    regions during asset import.
 3. Add skeletal attachment constraints so gravity can act on body, hair, and

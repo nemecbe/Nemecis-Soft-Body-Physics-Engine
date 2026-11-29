@@ -20,6 +20,8 @@ namespace softphysics::assets
     {
         softphysics::renderengine::MeshData surfaceMesh;
         std::vector<SoftBodyRegionVolume> regions;
+        // Optional surface custom property; the current and legacy default is center_fan.
+        std::string tetrahedralizationMethod = "center_fan";
     };
 
     // Reads one visible surface plus optional region-volume meshes from a GLB.
