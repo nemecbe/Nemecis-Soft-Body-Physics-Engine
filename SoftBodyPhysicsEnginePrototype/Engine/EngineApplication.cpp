@@ -474,6 +474,8 @@ namespace
         const MeshData& baseMesh,
         std::span<const PhysicsVector3> simulatedPositions,
         std::span<const std::uint32_t> renderToPhysics,
+        std::span<const PhysicsVector3> materialDebugColors,
+        bool showMaterialDebug,
         std::vector<MeshVertex>& renderVertices)
     {
         renderVertices = baseMesh.vertices;
@@ -493,6 +495,11 @@ namespace
                 position.x,
                 position.y,
                 position.z};
+            if (showMaterialDebug && renderToPhysics[index] < materialDebugColors.size())
+            {
+                const auto& color = materialDebugColors[renderToPhysics[index]];
+                renderVertices[index].color = {color.x, color.y, color.z, 1.0f};
+            }
         }
 
         // Rebuild vertex normals from the deformed triangles for correct lighting.
@@ -545,10 +552,12 @@ namespace softphysics::engine
         std::vector<softphysics::assets::SoftBodyRegionVolume> torsoRegions;
         std::vector<softphysics::renderengine::MeshVertex> torsoDeformedVertices;
         softphysics::physics::XpbdSoftBody torsoSimulation;
+        PhysicsVector3 gravityAcceleration{0.0f, -9.81f, 0.0f};
         std::vector<std::uint32_t> torsoRenderToPhysics;
         softphysics::renderengine::Camera3D camera;
         CameraNavigation cameraNavigation;
         bool randomizePunches = false;
+        bool showMaterialDebug = false;
         bool initialized = false;
         bool running = false;
     };
@@ -570,6 +579,14 @@ namespace softphysics::engine
             return false;
         }
         impl_->randomizePunches = config.randomizePunches;
+        if (!std::isfinite(config.gravity.x) || !std::isfinite(config.gravity.y) ||
+            !std::isfinite(config.gravity.z))
+        {
+            std::cerr << "World gravity must contain finite acceleration values.\n";
+            return false;
+        }
+        impl_->gravityAcceleration = {
+            config.gravity.x, config.gravity.y, config.gravity.z};
 
         // Platform objects are owned behind interfaces; this prototype currently selects SDL + D3D12.
         impl_->windowSystem = std::make_unique<softphysics::window::SdlWindowSystem>();
@@ -655,17 +672,57 @@ namespace softphysics::engine
             physicsVertices,
             physicsIndices,
             impl_->torsoRenderToPhysics);
+        std::vector<softphysics::physics::RegionVolume> physicsRegions;
+        physicsRegions.reserve(impl_->torsoRegions.size());
+        for (const auto& sourceRegion : impl_->torsoRegions)
+        {
+            softphysics::physics::RegionVolume region;
+            region.regionId = sourceRegion.regionId;
+            region.materialId = sourceRegion.materialId;
+            region.triangleIndices = sourceRegion.mesh.indices;
+            region.vertices.reserve(sourceRegion.mesh.vertices.size());
+            for (const auto& vertex : sourceRegion.mesh.vertices)
+            {
+                region.vertices.push_back({
+                    vertex.position[0], vertex.position[1], vertex.position[2]});
+            }
+            physicsRegions.push_back(std::move(region));
+        }
         std::string physicsError;
+        softphysics::physics::SoftBodyConfig torsoPhysicsConfig;
+        torsoPhysicsConfig.gravityScale = 1.0f;
         if (!impl_->torsoSimulation.initialize(
                 physicsVertices,
                 physicsIndices,
-                softphysics::physics::SoftBodyConfig{},
+                torsoPhysicsConfig,
+                physicsRegions,
                 physicsError))
         {
             std::cerr << "Could not initialize the torso soft body: " << physicsError << "\n";
             shutdown();
             return false;
         }
+        std::size_t softDebugVertices = 0;
+        std::size_t firmDebugVertices = 0;
+        std::size_t unassignedDebugVertices = 0;
+        for (const auto& color : impl_->torsoSimulation.surface_debug_colors())
+        {
+            if (color.z > color.x + 0.15f)
+            {
+                ++softDebugVertices;
+            }
+            else if (color.x > color.z + 0.15f)
+            {
+                ++firmDebugVertices;
+            }
+            else
+            {
+                ++unassignedDebugVertices;
+            }
+        }
+        std::cout << "Initial region coverage (approximate surface vertices): "
+                  << softDebugVertices << " soft, " << firmDebugVertices << " firm, "
+                  << unassignedDebugVertices << " unassigned. Press M for material colors.\n";
         impl_->torsoMesh = impl_->renderer->create_mesh(impl_->torsoBaseMesh);
         if (!impl_->torsoMesh)
         {
@@ -786,6 +843,14 @@ namespace softphysics::engine
                         std::cout << "Random punch profiles "
                                   << (impl_->randomizePunches ? "enabled" : "disabled")
                                   << "; the queued profile plays before the mode change takes effect.\n";
+                    }
+                    else if (key->window.id == impl_->window->id && key->key == KeyCode::M &&
+                        key->is_down && !key->repeat)
+                    {
+                        impl_->showMaterialDebug = !impl_->showMaterialDebug;
+                        std::cout << "Material debug colors "
+                                  << (impl_->showMaterialDebug ? "enabled" : "disabled")
+                                  << ".\n";
                     }
                     else if (key->window.id == impl_->window->id && key->key != KeyCode::Count)
                     {
@@ -922,7 +987,7 @@ namespace softphysics::engine
                         gloveWasInContact = false;
                     }
 
-                    impl_->torsoSimulation.step(fixedStepSeconds);
+                    impl_->torsoSimulation.step(fixedStepSeconds, impl_->gravityAcceleration);
                     previousGlovePosition = currentGlovePosition;
                     simulationTime = nextSimulationTime;
                     simulationAccumulator -= fixedStepSeconds;
@@ -946,6 +1011,8 @@ namespace softphysics::engine
                     impl_->torsoBaseMesh,
                     impl_->torsoSimulation.surface_positions(),
                     impl_->torsoRenderToPhysics,
+                    impl_->torsoSimulation.surface_debug_colors(),
+                    impl_->showMaterialDebug,
                     impl_->torsoDeformedVertices);
                 if (!impl_->renderer->update_mesh_vertices(
                         impl_->torsoMesh,

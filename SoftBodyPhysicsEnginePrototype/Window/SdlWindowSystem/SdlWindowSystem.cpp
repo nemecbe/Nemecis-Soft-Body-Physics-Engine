@@ -18,6 +18,7 @@ namespace softphysics::window
             case SDLK_D: return KeyCode::D;
             case SDLK_R: return KeyCode::R;
             case SDLK_T: return KeyCode::T;
+            case SDLK_M: return KeyCode::M;
             case SDLK_UP: return KeyCode::ArrowUp;
             case SDLK_DOWN: return KeyCode::ArrowDown;
             case SDLK_LEFT: return KeyCode::ArrowLeft;

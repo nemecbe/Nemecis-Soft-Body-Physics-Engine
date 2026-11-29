@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace softphysics::physics
 {
@@ -22,6 +24,15 @@ namespace softphysics::physics
     {
         Vector3 center{};
         float radius = 0.0f;
+    };
+
+    // Static closed mesh used to assign a material to generated soft-body tetrahedra.
+    struct RegionVolume
+    {
+        std::string regionId;
+        std::string materialId;
+        std::vector<Vector3> vertices;
+        std::vector<std::uint32_t> triangleIndices;
     };
 
     struct Contact
