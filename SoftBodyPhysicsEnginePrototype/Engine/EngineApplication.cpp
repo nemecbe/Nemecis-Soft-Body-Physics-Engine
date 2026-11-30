@@ -96,18 +96,6 @@ namespace softphysics::engine
             return false;
         }
 
-        softphysics::renderengine::Camera3D camera;
-        camera.position = {0.65f, 0.28f, 1.25f};
-        camera.target = {0.0f, 0.0f, 0.0f};
-        impl_->camera = camera;
-        impl_->cameraController.initialize(impl_->camera);
-        if (!impl_->renderer->set_camera(camera))
-        {
-            std::cerr << "Could not set up the test camera.\n";
-            shutdown();
-            return false;
-        }
-
         // Resolve testbed assets beside the executable; scene setup owns mesh and physics import.
         const char* executableDirectory = SDL_GetBasePath();
         if (executableDirectory == nullptr)
@@ -125,8 +113,38 @@ namespace softphysics::engine
             shutdown();
             return false;
         }
+        const auto bounds = impl_->impactScene.surface_bounds();
+        const float centerX = (bounds.minimum.x + bounds.maximum.x) * 0.5f;
+        const float centerY = (bounds.minimum.y + bounds.maximum.y) * 0.5f;
+        const float centerZ = (bounds.minimum.z + bounds.maximum.z) * 0.5f;
+        const float modelWidth = bounds.maximum.x - bounds.minimum.x;
+        const float modelHeight = bounds.maximum.y - bounds.minimum.y;
+        constexpr float VerticalFovRadians = 1.04719755f;
+        const float verticalFit = modelHeight * 0.5f /
+                                  std::tan(VerticalFovRadians * 0.5f);
+        const float horizontalFit = modelWidth * 0.5f /
+                                    (std::tan(VerticalFovRadians * 0.5f) *
+                                     static_cast<float>(drawableSize.width) /
+                                     static_cast<float>(drawableSize.height));
+        const float cameraDistance = std::max(verticalFit, horizontalFit) * 1.25f;
+        impl_->camera = {};
+        impl_->camera.target = {centerX, centerY, centerZ};
+        impl_->camera.position = {centerX, centerY + modelHeight * 0.08f,
+                                  centerZ + cameraDistance};
+        impl_->camera.verticalFovRadians = VerticalFovRadians;
+        impl_->camera.nearPlane = std::max(0.01f, cameraDistance * 0.01f);
+        impl_->camera.farPlane = std::max(100.0f, cameraDistance + modelHeight * 2.0f);
+        impl_->cameraController.initialize(impl_->camera);
+        if (!impl_->renderer->set_camera(impl_->camera))
+        {
+            std::cerr << "Could not set up the test camera for the imported model.\n";
+            shutdown();
+            return false;
+        }
         impl_->punchController.initialize(
-            impl_->impactScene.torso().surface_bounds(), config.randomizePunches);
+            impl_->impactScene.glove_target_bounds(), config.randomizePunches,
+            impl_->impactScene.punch_target_height_fraction(),
+            impl_->impactScene.punch_contact_inset_meters());
 #endif
 
         impl_->initialized = true;

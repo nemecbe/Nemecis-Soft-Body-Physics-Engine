@@ -14,7 +14,11 @@ namespace softphysics::engine::testbed
         /// Seeds the profile sequence and creates the initial active and queued punches.
         /// @param torsoBounds Current body bounds used to aim punch profiles.
         /// @param randomized Whether to start with randomized punch profiles.
-        void initialize(const physics::Aabb& torsoBounds, bool randomized);
+        void initialize(
+            const physics::Aabb& torsoBounds,
+            bool randomized,
+            float targetHeightFraction = 0.5f,
+            float contactInsetMeters = 0.008f);
         /// Resets the torso and restarts the punch cycle using the current mode.
         /// @param torso Soft-body simulation to reset.
         void reset(physics::XpbdSoftBody& torso);
@@ -52,6 +56,9 @@ namespace softphysics::engine::testbed
         PunchProfile activePunch_{};
         PunchProfile nextPunch_{};
         physics::Vector3 previousGlovePosition_{};
+        physics::Aabb torsoBounds_{};
+        float targetHeightFraction_ = 0.5f;
+        float contactInsetMeters_ = 0.008f;
         float simulationAccumulator_ = 0.0f;
         float simulationTime_ = 0.0f;
         std::uint64_t activePunchCycle_ = 0;

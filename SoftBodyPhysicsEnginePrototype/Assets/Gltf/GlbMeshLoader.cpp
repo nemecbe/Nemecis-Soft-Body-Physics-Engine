@@ -18,6 +18,7 @@
 namespace
 {
     using softphysics::renderengine::Vector3;
+    using softphysics::assets::SurfacePhysicsWeights;
 
     float dot(Vector3 a, Vector3 b)
     {
@@ -89,12 +90,23 @@ namespace
     }
 
     softphysics::renderengine::MeshData load_node_mesh(
-        const cgltf_data& data, const cgltf_node& node, std::string& errorMessage)
+        const cgltf_data& data, const cgltf_node& node, std::string& errorMessage,
+        std::vector<SurfacePhysicsWeights>* physicsWeights = nullptr)
     {
         using softphysics::renderengine::MeshData;
         MeshData mesh;
         float world[16]{};
-        cgltf_node_transform_world(&node, world);
+        if (node.skin == nullptr)
+        {
+            cgltf_node_transform_world(&node, world);
+        }
+        else
+        {
+            // Skinning is not implemented yet. Use the skinned mesh's own base
+            // coordinates instead of applying its rig-root transform, which can
+            // encode the armature's axis conversion and centimeter scale.
+            world[0] = world[5] = world[10] = world[15] = 1.0f;
+        }
         const float a = world[0], b = world[4], c = world[8];
         const float d = world[1], e = world[5], f = world[9];
         const float g = world[2], h = world[6], i = world[10];
@@ -105,6 +117,8 @@ namespace
             return {};
         }
 
+        bool checkedPhysicsAttributeLayout = false;
+        bool primitiveLayoutHasPhysicsAttribute = false;
         for (cgltf_size primitiveIndex = 0; primitiveIndex < node.mesh->primitives_count; ++primitiveIndex)
         {
             const auto& primitive = node.mesh->primitives[primitiveIndex];
@@ -116,6 +130,9 @@ namespace
             const auto* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
             const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
             const auto* colors = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 0);
+            // COLOR_1 is our asset convention for physics weights. COLOR_0 stays available
+            // for the usual visible vertex tint and is never repurposed for simulation data.
+            const auto* physicsColors = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 1);
             if (positions == nullptr || normals == nullptr || positions->count != normals->count ||
                 positions->count < 3 || positions->count >
                     std::numeric_limits<std::uint32_t>::max() - mesh.vertices.size())
@@ -128,6 +145,24 @@ namespace
             {
                 errorMessage = "The mesh color attribute has an unsupported layout.";
                 return {};
+            }
+            if (physicsColors != nullptr && (physicsColors->count != positions->count ||
+                (physicsColors->type != cgltf_type_vec3 && physicsColors->type != cgltf_type_vec4)))
+            {
+                errorMessage = "The COLOR_1 physics attribute has an unsupported layout.";
+                return {};
+            }
+            if (physicsWeights != nullptr)
+            {
+                const bool thisPrimitiveHasPhysics = physicsColors != nullptr;
+                if (checkedPhysicsAttributeLayout &&
+                    thisPrimitiveHasPhysics != primitiveLayoutHasPhysicsAttribute)
+                {
+                    errorMessage = "Every surface primitive must either provide COLOR_1 physics data or omit it.";
+                    return {};
+                }
+                checkedPhysicsAttributeLayout = true;
+                primitiveLayoutHasPhysicsAttribute = thisPrimitiveHasPhysics;
             }
             const auto baseVertex = static_cast<std::uint32_t>(mesh.vertices.size());
             const float baseColor[4] = {
@@ -176,6 +211,24 @@ namespace
                         return {};
                     }
                     if (count == 3) color[3] = 1.0f;
+                }
+                if (physicsWeights != nullptr && physicsColors != nullptr)
+                {
+                    float physics[4] = {0.48f, 0.0f, 0.0f, 1.0f};
+                    const cgltf_size count = cgltf_num_components(physicsColors->type);
+                    if (!cgltf_accessor_read_float(physicsColors, vertexIndex, physics, count))
+                    {
+                        errorMessage = "Could not read the COLOR_1 physics attribute.";
+                        return {};
+                    }
+                    if (!std::isfinite(physics[0]) || !std::isfinite(physics[1]) ||
+                        physics[0] < 0.0f || physics[0] > 1.0f ||
+                        physics[1] < 0.0f || physics[1] > 1.0f)
+                    {
+                        errorMessage = "The COLOR_1 softness and brace values must be finite and in [0, 1].";
+                        return {};
+                    }
+                    physicsWeights->push_back({physics[0], physics[1]});
                 }
                 // Reflect glTF's right-handed Z axis into the engine's +Z-forward coordinates.
                 mesh.vertices.push_back({
@@ -471,6 +524,14 @@ namespace softphysics::assets
                     asset.validationWarnings.push_back(
                         "Node 'Surface' has no physics_role; its role was inferred from its name.");
                 }
+                else if (name == "Genesis9.Shape")
+                {
+                    // The DAZ Genesis export has no engine-specific role extras. Its
+                    // principal skinned body mesh is still a usable static base surface.
+                    role = "surface";
+                    asset.validationWarnings.push_back(
+                        "Node 'Genesis9.Shape' has no physics_role; it was selected as the surface by name.");
+                }
                 else if (name.rfind("Region_", 0) == 0)
                 {
                     role = "region_volume";
@@ -501,7 +562,9 @@ namespace softphysics::assets
             }
 
             std::string meshError;
-            auto mesh = load_node_mesh(*parsed, node, meshError);
+            auto mesh = load_node_mesh(
+                *parsed, node, meshError,
+                role == "surface" ? &asset.surfacePhysicsWeights : nullptr);
             if (!meshError.empty())
             {
                 errorMessage = (node.name ? std::string(node.name) + ": " : std::string{}) + meshError;
@@ -527,6 +590,25 @@ namespace softphysics::assets
                     return std::nullopt;
                 }
                 asset.surfaceMesh = std::move(mesh);
+                if (node.skin != nullptr)
+                {
+                    asset.surfaceHasSkinning = true;
+                    asset.validationWarnings.push_back(
+                        "Surface node '" + std::string(node.name ? node.name : "(unnamed)") +
+                        "' has skinning data; the loader uses mesh-local base positions without applying the skeleton or its parent transforms.");
+                }
+                cgltf_size morphTargetCount = 0;
+                for (cgltf_size primitiveIndex = 0; primitiveIndex < node.mesh->primitives_count; ++primitiveIndex)
+                {
+                    morphTargetCount = std::max(
+                        morphTargetCount, node.mesh->primitives[primitiveIndex].targets_count);
+                }
+                if (morphTargetCount > 0)
+                {
+                    asset.validationWarnings.push_back(
+                        "Surface mesh contains " + std::to_string(morphTargetCount) +
+                        " morph targets; the loader currently imports only the base shape.");
+                }
                 if (!tetrahedralizationMethod.empty())
                 {
                     asset.tetrahedralizationMethod = std::move(tetrahedralizationMethod);
@@ -558,6 +640,16 @@ namespace softphysics::assets
         {
             errorMessage = "The GLB has no surface mesh. Tag one node physics_role='surface' or name it Surface.";
             return std::nullopt;
+        }
+        if (asset.surfacePhysicsWeights.empty())
+        {
+            asset.validationWarnings.push_back(
+                "The surface has no COLOR_1 physics map; per-vertex softness and brace response are unavailable.");
+        }
+        if (asset.regions.empty())
+        {
+            asset.validationWarnings.push_back(
+                "The asset has no region volume meshes; the solver will use body-level fallback material settings.");
         }
         // Region volumes guide per-material tetrahedra; a misplaced volume can otherwise
         // silently leave most of the body using fallback settings.

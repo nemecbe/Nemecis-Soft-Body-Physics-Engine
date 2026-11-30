@@ -91,7 +91,11 @@ namespace softphysics::engine::testbed
         }
     }
 
-    void PunchController::initialize(const physics::Aabb& torsoBounds, bool randomized)
+    void PunchController::initialize(
+        const physics::Aabb& torsoBounds,
+        bool randomized,
+        float targetHeightFraction,
+        float contactInsetMeters)
     {
         // Use fresh system entropy per run so the randomized sequence changes on launch.
         std::random_device entropySource;
@@ -99,6 +103,9 @@ namespace softphysics::engine::testbed
                            entropySource(), entropySource(), entropySource(), entropySource()};
         random_.seed(seed);
         randomized_ = randomized;
+        torsoBounds_ = torsoBounds;
+        targetHeightFraction_ = std::clamp(targetHeightFraction, 0.0f, 1.0f);
+        contactInsetMeters_ = std::clamp(contactInsetMeters, 0.0f, GloveRadiusMeters);
         simulationAccumulator_ = 0.0f;
         simulationTime_ = 0.0f;
         activePunchCycle_ = 0;
@@ -117,9 +124,11 @@ namespace softphysics::engine::testbed
         if (!randomized_)
         {
             const float centerX = (bounds.minimum.x + bounds.maximum.x) * 0.5f;
-            const float centerY = (bounds.minimum.y + bounds.maximum.y) * 0.5f;
+            const float centerY = bounds.minimum.y +
+                (bounds.maximum.y - bounds.minimum.y) * targetHeightFraction_;
             const Vector3 start{centerX, centerY, bounds.maximum.z + GloveStartZ};
-            const Vector3 target{centerX, centerY, bounds.maximum.z + GloveRadiusMeters - 0.008f};
+            const Vector3 target{centerX, centerY,
+                                 bounds.maximum.z + GloveRadiusMeters - contactInsetMeters_};
             return {start, scale(add(start, target), 0.5f), target};
         }
 
@@ -129,7 +138,8 @@ namespace softphysics::engine::testbed
         const float width = bounds.maximum.x - bounds.minimum.x;
         const float height = bounds.maximum.y - bounds.minimum.y;
         const float centerX = (bounds.minimum.x + bounds.maximum.x) * 0.5f;
-        const float centerY = (bounds.minimum.y + bounds.maximum.y) * 0.5f;
+        const float centerY = bounds.minimum.y +
+            (bounds.maximum.y - bounds.minimum.y) * targetHeightFraction_;
         const Vector3 surfacePoint{
             centerX + unit(random_) * width * 0.12f,
             centerY + unit(random_) * height * 0.12f,
@@ -166,7 +176,8 @@ namespace softphysics::engine::testbed
             arcDirection = {-normal.z, 0.0f, normal.x};
             if (!normalize(arcDirection)) arcDirection = {1.0f, 0.0f, 0.0f};
         }
-        const Vector3 target = add(surfacePoint, scale(normal, GloveRadiusMeters - 0.008f));
+        const Vector3 target = add(
+            surfacePoint, scale(normal, GloveRadiusMeters - contactInsetMeters_));
         const Vector3 start{centerX, centerY, bounds.maximum.z + GloveStartZ};
         const Vector3 control = add(target, scale(normal, 0.32f));
         const float forceNewtons = force(random_);
@@ -181,8 +192,8 @@ namespace softphysics::engine::testbed
         simulationAccumulator_ = 0.0f;
         activePunchCycle_ = 0;
         gloveWasInContact_ = false;
-        activePunch_ = make_profile(torso.surface_bounds());
-        nextPunch_ = make_profile(torso.surface_bounds());
+        activePunch_ = make_profile(torsoBounds_);
+        nextPunch_ = make_profile(torsoBounds_);
         previousGlovePosition_ = punch_position_at(activePunch_, nextPunch_, 0.0f);
         std::cout << "Torso and punch cycle reset.\n";
     }
@@ -209,7 +220,7 @@ namespace softphysics::engine::testbed
             {
                 activePunch_ = nextPunch_;
                 activePunchCycle_ = nextCycle;
-                nextPunch_ = make_profile(torso.surface_bounds());
+                nextPunch_ = make_profile(torsoBounds_);
                 gloveWasInContact_ = false;
                 std::cout << "Punch profile: " << activePunch_.name
                           << " (impact force setting " << activePunch_.impactForceNewtons << " N).\n";

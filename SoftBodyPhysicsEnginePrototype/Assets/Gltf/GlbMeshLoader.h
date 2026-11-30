@@ -9,6 +9,15 @@
 
 namespace softphysics::assets
 {
+    /// Physics fields attached to one exported surface vertex.
+    struct SurfacePhysicsWeights
+    {
+        /// Relative compliance authored in Blender; zero is firmer, one is softer.
+        float softnessBase = 0.48f;
+        /// How strongly runtime muscle activation may stiffen this point, from zero to one.
+        float braceResponse = 0.0f;
+    };
+
     /// A non-rendered closed mesh that assigns material properties to body volume.
     struct SoftBodyRegionVolume
     {
@@ -23,8 +32,13 @@ namespace softphysics::assets
     struct SoftBodyGlbAsset
     {
         softphysics::renderengine::MeshData surfaceMesh;
+        /// Optional per-render-vertex physics values decoded from glTF COLOR_1.
+        /// An empty vector means the asset did not provide the physics attribute.
+        std::vector<SurfacePhysicsWeights> surfacePhysicsWeights;
         std::vector<SoftBodyRegionVolume> regions;
         std::vector<std::string> validationWarnings;
+        /// True when the selected surface is bound to a glTF skeleton.
+        bool surfaceHasSkinning = false;
         /// Surface tetrahedralization method; defaults to center_fan for legacy assets.
         std::string tetrahedralizationMethod = "center_fan";
     };

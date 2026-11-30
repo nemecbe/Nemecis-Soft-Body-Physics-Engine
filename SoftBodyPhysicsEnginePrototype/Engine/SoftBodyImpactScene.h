@@ -36,6 +36,27 @@ namespace softphysics::engine::testbed
         /// Returns the scene's mutable torso simulation for the punch controller.
         /// @return Reference to the owned torso simulation.
         [[nodiscard]] physics::XpbdSoftBody& torso() noexcept { return torsoSimulation_; }
+        /// Returns bounds of the imported render surface, even when physics is unavailable.
+        /// @return World-space bounds of the loaded surface mesh.
+        [[nodiscard]] physics::Aabb surface_bounds() const noexcept { return surfaceBounds_; }
+        /// Returns world-space bounds used to aim the glove from the unchanged +Z side.
+        /// @return Bounds after the figure's display-facing turn.
+        [[nodiscard]] physics::Aabb glove_target_bounds() const noexcept { return gloveBounds_; }
+        /// Returns the testbed punch height as a fraction of this asset's height.
+        /// @return Upper-torso target fraction for Genesis, or midpoint for the prototype torso.
+        [[nodiscard]] float punch_target_height_fraction() const noexcept
+        {
+            return rotateSurface180Degrees_ ? 0.68f : 0.5f;
+        }
+        /// Returns the small visual inset used to make glove contact apparent.
+        /// @return Contact inset in meters.
+        [[nodiscard]] float punch_contact_inset_meters() const noexcept
+        {
+            return rotateSurface180Degrees_ ? 0.07f : 0.008f;
+        }
+        /// Reports whether the imported surface produced a valid soft-body simulation.
+        /// @return True when XPBD physics initialized successfully.
+        [[nodiscard]] bool has_physics() const noexcept { return physicsReady_; }
 
     private:
         renderengine::MeshHandle torsoMesh_{};
@@ -44,5 +65,9 @@ namespace softphysics::engine::testbed
         std::vector<renderengine::MeshVertex> torsoDeformedVertices_;
         std::vector<std::uint32_t> renderToPhysics_;
         physics::XpbdSoftBody torsoSimulation_;
+        physics::Aabb surfaceBounds_{};
+        physics::Aabb gloveBounds_{};
+        bool physicsReady_ = false;
+        bool rotateSurface180Degrees_ = false;
     };
 }

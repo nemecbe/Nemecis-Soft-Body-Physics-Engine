@@ -12,6 +12,24 @@ endif()
 
 project ("SoftBodyPhysicsEnginePrototype")
 
+# Keep the testbed's input mesh configurable so large user assets can stay outside
+# the repository while the default regional prototype remains easy to build.
+set (
+  SOFTPHYSICS_TESTBED_MESH_ASSET
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/meshes/RegionalTorsoTest.glb"
+  CACHE FILEPATH
+  "GLB mesh staged beside the testbed executable"
+)
+if (NOT EXISTS "${SOFTPHYSICS_TESTBED_MESH_ASSET}")
+  message (FATAL_ERROR
+    "SOFTPHYSICS_TESTBED_MESH_ASSET does not exist: ${SOFTPHYSICS_TESTBED_MESH_ASSET}")
+endif ()
+get_filename_component (
+  SOFTPHYSICS_TESTBED_MESH_FILENAME
+  "${SOFTPHYSICS_TESTBED_MESH_ASSET}"
+  NAME
+)
+
 # Enable standard C++ exception unwinding for every C++ target in this build,
 # including the test-bed host and any dependencies that compile C++ sources.
 add_compile_options ("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:CXX>>:/EHsc>")

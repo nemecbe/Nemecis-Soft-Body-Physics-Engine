@@ -18,9 +18,12 @@ The project now has a first physics and deformation proof of concept. The
 Windows test bed currently:
 
 - Opens an SDL window and renders through a Direct3D 12 adapter.
-- Loads the `Surface` mesh and discovers `Region_*` volume meshes from
-  `assets/meshes/RegionalTorsoTest.glb`. Region volumes provide material data to
-  the soft-body solver; only the surface mesh is rendered.
+- Loads the configured GLB surface mesh (the default is
+  `assets/meshes/RegionalTorsoTest.glb`) and discovers any `Region_*` volume
+  meshes for material assignment. The `x64-debug-genesis9` user preset selects
+  the full Genesis 9 export for import and performance experiments; its current
+  export has no engine physics maps or region volumes, and the loader uses only
+  the `Genesis9.Shape` base mesh.
 - Creates a simple red sphere in code to stand in for a glove.
 - Applies world gravity to the deformable torso; the scripted glove is kinematic
   and ignores gravity.
@@ -99,6 +102,8 @@ Windows implementations:
   staged CSV material library.
 - [`docs/BlenderPhysicsProperties.md`](docs/BlenderPhysicsProperties.md)
   documents the Blender custom-property schema for physics assets.
+- [`docs/Genesis9BaseImport.md`](docs/Genesis9BaseImport.md) records the Genesis
+  9 GLB inspection results, local testbed setup, and current importer limits.
 - `Engine/EngineApplication` owns window and renderer startup, event dispatch,
   and the frame loop.
 - `Engine/SoftBodyImpactScene` owns the testbed torso and glove meshes, imported

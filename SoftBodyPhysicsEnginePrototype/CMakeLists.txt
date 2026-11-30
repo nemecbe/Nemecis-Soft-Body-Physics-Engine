@@ -32,6 +32,11 @@ add_library (
 
 target_compile_features (SoftPhysicsEngine PRIVATE cxx_std_20)
 target_compile_definitions (SoftPhysicsEngine PRIVATE SOFTPHYSICS_ENGINE_EXPORTS=1)
+target_compile_definitions (
+  SoftPhysicsEngine
+  PRIVATE
+    "SOFTPHYSICS_TESTBED_MESH_FILENAME=\"${SOFTPHYSICS_TESTBED_MESH_FILENAME}\""
+)
 target_include_directories (
   SoftPhysicsEngine
   PUBLIC
@@ -86,16 +91,14 @@ add_executable (SoftPhysicsTestBed "SoftBodyPhysicsEnginePrototype.cpp")
 target_compile_features (SoftPhysicsTestBed PRIVATE cxx_std_20)
 target_link_libraries (SoftPhysicsTestBed PRIVATE SoftPhysicsEngine)
 
-set (SOFTPHYSICS_REGIONAL_TORSO_ASSET
-  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/meshes/RegionalTorsoTest.glb")
 set (SOFTPHYSICS_MATERIAL_LIBRARY
   "${CMAKE_CURRENT_SOURCE_DIR}/../assets/physics/materials.csv")
 add_custom_target (SoftPhysicsTestBedAssets ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory
     "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${SOFTPHYSICS_REGIONAL_TORSO_ASSET}"
-    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes/RegionalTorsoTest.glb"
+    "${SOFTPHYSICS_TESTBED_MESH_ASSET}"
+    "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/meshes/${SOFTPHYSICS_TESTBED_MESH_FILENAME}"
   COMMAND ${CMAKE_COMMAND} -E make_directory
     "$<TARGET_FILE_DIR:SoftPhysicsTestBed>/assets/physics"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

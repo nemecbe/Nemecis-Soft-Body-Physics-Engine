@@ -273,6 +273,8 @@ float4 PSMain(
     float4 color : COLOR) : SV_TARGET
 {
     float3 normal = normalize(interpolatedNormal);
+    // World-space directional light. Its +Z component lights the Genesis figure's
+    // front after the testbed turns the figure 180 degrees toward the camera.
     float3 lightDirection = normalize(float3(-0.4, 0.8, 0.6));
     float diffuse = saturate(dot(normal, lightDirection));
     float lighting = 0.25 + 0.75 * diffuse;

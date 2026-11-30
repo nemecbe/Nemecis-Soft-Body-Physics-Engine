@@ -13,6 +13,10 @@
 
 namespace softphysics::engine::testbed
 {
+#ifndef SOFTPHYSICS_TESTBED_MESH_FILENAME
+#define SOFTPHYSICS_TESTBED_MESH_FILENAME "RegionalTorsoTest.glb"
+#endif
+
     namespace
     {
         constexpr float GloveRadiusMeters = 0.075f;
@@ -229,7 +233,7 @@ namespace softphysics::engine::testbed
         renderengine::IRenderEngine& renderer,
         const std::filesystem::path& assetDirectory)
     {
-        const auto torsoPath = assetDirectory / "meshes" / "RegionalTorsoTest.glb";
+        const auto torsoPath = assetDirectory / "meshes" / SOFTPHYSICS_TESTBED_MESH_FILENAME;
         std::string assetError;
         auto torsoData = assets::load_glb_soft_body_asset(torsoPath, assetError);
         if (!torsoData)
@@ -252,6 +256,34 @@ namespace softphysics::engine::testbed
         std::cout << "Tetrahedralization method: "
                   << torsoData->tetrahedralizationMethod << "\n";
         torsoBaseMesh_ = std::move(torsoData->surfaceMesh);
+        rotateSurface180Degrees_ = torsoData->surfaceHasSkinning;
+        if (!torsoBaseMesh_.vertices.empty())
+        {
+            const auto& first = torsoBaseMesh_.vertices.front().position;
+            surfaceBounds_ = {{first[0], first[1], first[2]},
+                              {first[0], first[1], first[2]}};
+            for (const auto& vertex : torsoBaseMesh_.vertices)
+            {
+                surfaceBounds_.minimum.x = std::min(surfaceBounds_.minimum.x, vertex.position[0]);
+                surfaceBounds_.minimum.y = std::min(surfaceBounds_.minimum.y, vertex.position[1]);
+                surfaceBounds_.minimum.z = std::min(surfaceBounds_.minimum.z, vertex.position[2]);
+                surfaceBounds_.maximum.x = std::max(surfaceBounds_.maximum.x, vertex.position[0]);
+                surfaceBounds_.maximum.y = std::max(surfaceBounds_.maximum.y, vertex.position[1]);
+                surfaceBounds_.maximum.z = std::max(surfaceBounds_.maximum.z, vertex.position[2]);
+            }
+        }
+        if (rotateSurface180Degrees_)
+        {
+            // Turn the skinned Genesis figure toward the testbed camera around Y-up.
+            const auto unrotatedBounds = surfaceBounds_;
+            surfaceBounds_.minimum.x = -unrotatedBounds.maximum.x;
+            surfaceBounds_.maximum.x = -unrotatedBounds.minimum.x;
+            surfaceBounds_.minimum.z = -unrotatedBounds.maximum.z;
+            surfaceBounds_.maximum.z = -unrotatedBounds.minimum.z;
+        }
+        // The glove remains on the same world-space (+Z) side; only aim at the
+        // rotated figure's actual bounds rather than rotating the glove with it.
+        gloveBounds_ = surfaceBounds_;
         std::cout << "Imported " << torsoData->regions.size() << " material region volume(s):\n";
         for (const auto& region : torsoData->regions)
         {
@@ -310,22 +342,35 @@ namespace softphysics::engine::testbed
         std::string physicsError;
         physics::SoftBodyConfig config;
         config.gravityScale = 1.0f;
-        if (!torsoSimulation_.initialize(physicsVertices, physicsIndices, config,
-                                         regions, *materials, physicsError))
+        if (torsoData->surfaceHasSkinning)
         {
-            std::cerr << "Could not initialize the torso soft body: " << physicsError << "\n";
-            return false;
+            physicsError = "the surface is skinned, and skeleton-aware volumetric physics is not implemented";
+            std::cerr << "Soft-body physics is disabled for this asset: " << physicsError
+                      << ". The surface will render in its undeformed pose.\n";
+            physicsReady_ = false;
         }
-        std::cout << "Initial region coverage (generated tetrahedra):\n";
-        for (const auto& coverage : torsoSimulation_.region_coverage())
+        else if (!torsoSimulation_.initialize(physicsVertices, physicsIndices, config,
+                                              regions, *materials, physicsError))
         {
-            std::cout << "  " << coverage.regionId << " (material_id: "
-                      << (coverage.materialId.empty() ? "missing" : coverage.materialId)
-                      << "): " << coverage.tetrahedraAssigned << " tetrahedra assigned\n";
-            if (coverage.tetrahedraAssigned == 0)
+            // Keep the imported asset available for rendering and camera inspection.
+            std::cerr << "Soft-body physics is disabled for this asset: " << physicsError
+                      << " The surface will render in its undeformed pose.\n";
+            physicsReady_ = false;
+        }
+        else
+        {
+            physicsReady_ = true;
+            std::cout << "Initial region coverage (generated tetrahedra):\n";
+            for (const auto& coverage : torsoSimulation_.region_coverage())
             {
-                std::cerr << "Asset validation warning: region '" << coverage.regionId
-                          << "' did not match any generated tetrahedra; check its placement and scale.\n";
+                std::cout << "  " << coverage.regionId << " (material_id: "
+                          << (coverage.materialId.empty() ? "missing" : coverage.materialId)
+                          << "): " << coverage.tetrahedraAssigned << " tetrahedra assigned\n";
+                if (coverage.tetrahedraAssigned == 0)
+                {
+                    std::cerr << "Asset validation warning: region '" << coverage.regionId
+                              << "' did not match any generated tetrahedra; check its placement and scale.\n";
+                }
             }
         }
         torsoDeformedVertices_ = torsoBaseMesh_.vertices;
@@ -352,15 +397,24 @@ namespace softphysics::engine::testbed
         physics::Vector3 glovePosition,
         bool showMaterialDebug)
     {
-        update_render_vertices(torsoBaseMesh_, torsoSimulation_.surface_positions(),
-                               renderToPhysics_, torsoSimulation_.surface_debug_colors(),
-                               showMaterialDebug, torsoDeformedVertices_);
-        if (!renderer.update_mesh_vertices(torsoMesh_, torsoDeformedVertices_))
+        if (physicsReady_)
         {
-            std::cerr << "Could not update the deformed torso vertices.\n";
-            return false;
+            update_render_vertices(torsoBaseMesh_, torsoSimulation_.surface_positions(),
+                                   renderToPhysics_, torsoSimulation_.surface_debug_colors(),
+                                   showMaterialDebug, torsoDeformedVertices_);
+            if (!renderer.update_mesh_vertices(torsoMesh_, torsoDeformedVertices_))
+            {
+                std::cerr << "Could not update the deformed torso vertices.\n";
+                return false;
+            }
         }
-        renderer.draw_mesh(torsoMesh_, {});
+        renderengine::Transform3D torsoTransform;
+        if (rotateSurface180Degrees_)
+        {
+            constexpr float Pi = 3.14159265358979323846f;
+            torsoTransform.rotationRadians.y = Pi;
+        }
+        renderer.draw_mesh(torsoMesh_, torsoTransform);
         renderengine::Transform3D gloveTransform;
         gloveTransform.position = {glovePosition.x, glovePosition.y, glovePosition.z};
         renderer.draw_mesh(gloveMesh_, gloveTransform);
@@ -376,5 +430,9 @@ namespace softphysics::engine::testbed
         torsoBaseMesh_ = {};
         torsoDeformedVertices_.clear();
         renderToPhysics_.clear();
+        surfaceBounds_ = {};
+        gloveBounds_ = {};
+        physicsReady_ = false;
+        rotateSurface180Degrees_ = false;
     }
 }
